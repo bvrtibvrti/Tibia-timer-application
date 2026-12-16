@@ -11,6 +11,7 @@ a = Analysis(
         ('images/rest images/Tibia Timer icon.ico', 'images/rest images'),
         ('images/amulets', 'images/amulets'),
         ('images/rings', 'images/rings'),
+        ('images/imbuing', 'images/imbuing'),
         ('images/potion icons', 'images/potion icons'),
     ],
     hiddenimports=[],

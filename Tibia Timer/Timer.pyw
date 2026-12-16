@@ -57,6 +57,8 @@ def hp_color(fraction):
 CUSTOM = "Choose your potion"
 CHOOSE_AMULET = "Choose your amulet"
 CHOOSE_RING = "Choose your ring"
+CHOOSE_IMBUEMENT = "Choose your imbuement"
+CHOOSE_SOUND = "Choose your sound"
 _POTION_MINUTES = [
     ("Berserk Potion", 10),
     ("Bullseye Potion", 10),
@@ -127,6 +129,33 @@ _RING_MINUTES = [
     ("Time Ring", 10),
 ]
 
+_IMBUEMENT_HOURS = [
+    ("Bash", 20),
+    ("Blockade", 20),
+    ("Chop", 20),
+    ("Cloud Fabric", 20),
+    ("Demon Presence", 20),
+    ("Dragon Hide", 20),
+    ("Electrify", 20),
+    ("Epiphany", 20),
+    ("Featherweight", 20),
+    ("Frost", 20),
+    ("Lich Shroud", 20),
+    ("Precision", 20),
+    ("Punch", 20),
+    ("Quara Scale", 20),
+    ("Reap", 20),
+    ("Scorch", 20),
+    ("Slash", 20),
+    ("Snake Skin", 20),
+    ("Strike", 20),
+    ("Swiftness", 20),
+    ("Vampirism", 20),
+    ("Venom", 20),
+    ("Vibrancy", 20),
+    ("Void", 20),
+]
+
 
 def fmt_minutes(m):
     return str(int(m)) if float(m).is_integer() else str(m)
@@ -140,6 +169,8 @@ AMULETS = {f"{name} ({fmt_minutes(m)} min)": (name, m)
            for name, m in _AMULET_MINUTES}
 RINGS = {f"{name} ({fmt_minutes(m)} min)": (name, m)
          for name, m in _RING_MINUTES}
+IMBUEMENTS = {f"{name} ({hours} h)": (name, hours)
+              for name, hours in _IMBUEMENT_HOURS}
 
 
 # Generic colour-coded flask icons (drawn in code, 16x16 pixel art).
@@ -327,6 +358,23 @@ def fmt(seconds):
     return f"{h:02d}:{m:02d}:{s:02d}"
 
 
+def read_duration_fields(hours, minutes, seconds):
+    hours_value = int(hours.get())
+    minutes_value = int(minutes.get())
+    seconds_value = int(seconds.get())
+    if hours_value < 0 or not 0 <= minutes_value <= 59 or not 0 <= seconds_value <= 59:
+        raise ValueError("Hours must be non-negative; minutes and seconds must be between 0 and 59.")
+    return hours_value * 3600 + minutes_value * 60 + seconds_value
+
+
+def set_duration_fields(total_seconds, hours, minutes, seconds):
+    hours_value, remainder = divmod(int(total_seconds), 3600)
+    minutes_value, seconds_value = divmod(remainder, 60)
+    hours.set(str(hours_value))
+    minutes.set(str(minutes_value))
+    seconds.set(str(seconds_value))
+
+
 # ------------------------------------------------------------- widgets ----
 class BevelButton(tk.Label):
     """Pixel-era client button that is pressed in when clicked."""
@@ -412,6 +460,7 @@ class TimerApp:
         self.potion_icons = self.load_potion_icons()
         self.amulet_icons = self.load_amulet_icons()
         self.ring_icons = self.load_ring_icons()
+        self.imbuing_icons = self.load_imbuing_icons()
 
         self.running = False
         self.start_time = 0.0
@@ -420,24 +469,37 @@ class TimerApp:
         self.amulet_running = False
         self.amulet_end_time = 0.0
         self.amulet_total_s = 0
+        self.amulet_hours_var = tk.StringVar(value="0")
         self.amulet_remaining_var = tk.StringVar(value="0")
         self.amulet_seconds_var = tk.StringVar(value="0")
         self.amulet_var = tk.StringVar(value=CHOOSE_AMULET)
         self.ring_running = False
         self.ring_end_time = 0.0
         self.ring_total_s = 0
+        self.ring_hours_var = tk.StringVar(value="0")
         self.ring_remaining_var = tk.StringVar(value="0")
         self.ring_seconds_var = tk.StringVar(value="0")
         self.ring_var = tk.StringVar(value=CHOOSE_RING)
+        self.imbuing_running = False
+        self.imbuing_end_time = 0.0
+        self.imbuing_total_s = 0
+        self.imbuing_hours_var = tk.StringVar(value="0")
+        self.imbuing_remaining_var = tk.StringVar(value="0")
+        self.imbuing_seconds_var = tk.StringVar(value="0")
+        self.imbuing_var = tk.StringVar(value=CHOOSE_IMBUEMENT)
 
+        self.interval_hours_var = tk.StringVar(value="0")
         self.interval_var = tk.StringVar(value="10")
         self.interval_seconds_var = tk.StringVar(value="0")
         self.signal_limit_var = tk.StringVar(value="0")
         self.volume_var = tk.IntVar(value=70)
-        self.sound_var = tk.StringVar(value="Tibia Bell")
-        self.amulet_sound_var = tk.StringVar(value="Magic Spell")
-        self.ring_sound_var = tk.StringVar(value="Crystal")
+        self.sound_var = tk.StringVar(value=CHOOSE_SOUND)
+        self.amulet_sound_var = tk.StringVar(value=CHOOSE_SOUND)
+        self.ring_sound_var = tk.StringVar(value=CHOOSE_SOUND)
+        self.imbuing_sound_var = tk.StringVar(value=CHOOSE_SOUND)
+        self.potion_custom_edited = False
         self._setting = False  # True while a potion fills in the fields
+        self.interval_hours_var.trace_add("write", self.on_manual_edit)
         self.interval_var.trace_add("write", self.on_manual_edit)
         self.interval_seconds_var.trace_add("write", self.on_manual_edit)
 
@@ -455,7 +517,7 @@ class TimerApp:
                           fill=SHADOW, font=(FONT, 17, "bold"))
         title.create_text(0, 16, text="Timer Tibia", anchor="w",
                           fill=YELLOW, font=(FONT, 17, "bold"))
-        title.create_text(1, 37, text="Potion and interval alarm timer", anchor="w",
+        title.create_text(1, 37, text="Potion, gear and imbuement timers", anchor="w",
                           fill=MUTED, font=(FONT, 8))
 
         columns = tk.Frame(outer, bg=BG)
@@ -473,18 +535,13 @@ class TimerApp:
         tk.Label(potion_card, text="Potion Timer", bg=PANEL, fg=YELLOW,
                  font=(FONT, 11, "bold")).pack(anchor="w", pady=(0, 5))
 
-        settings = tk.Frame(potion_card, bg=PANEL)
-        settings.pack(fill="x")
-        settings.columnconfigure(0, weight=1)
-
-        def label(r, text):
-            tk.Label(settings, text=text, bg=PANEL, fg=TEXT,
-                     font=(FONT, 9)).grid(row=r, column=0, sticky="w", pady=3)
-
-        label(0, "Potion")
+        selection = tk.Frame(potion_card, bg=PANEL)
+        selection.pack(fill="x")
+        tk.Label(selection, text="Potion", bg=PANEL, fg=TEXT,
+                 font=(FONT, 9)).pack(side="left")
         self.potion_var = tk.StringVar(value=CUSTOM)
-        pf = tk.Frame(settings, bg=PANEL)
-        pf.grid(row=0, column=1, sticky="e")
+        pf = tk.Frame(selection, bg=PANEL)
+        pf.pack(side="right")
         self.potion_icon_lbl = tk.Label(pf, bg=PANEL, image=self.potion_icons[CUSTOM])
         self.potion_icon_lbl.pack(side="left", padx=(0, 6))
         opt = tk.OptionMenu(pf, self.potion_var, CUSTOM, *POTIONS.keys(),
@@ -508,50 +565,61 @@ class TimerApp:
                          activeforeground=PANEL)
         opt.pack(side="left")
         self.potion_var.trace_add("write", self.update_potion_icon)
-        label(1, "Signal every")
-        interval = tk.Frame(settings, bg=PANEL)
-        interval.grid(row=1, column=1, sticky="e")
-        make_spin(interval, self.interval_var, 0, 999, 1).pack(side="left")
-        tk.Label(interval, text="min", bg=PANEL, fg=TEXT,
-                 font=(FONT, 8)).pack(side="left", padx=(3, 8))
-        make_spin(interval, self.interval_seconds_var, 0, 59, 1).pack(side="left")
-        tk.Label(interval, text="sec", bg=PANEL, fg=TEXT,
-                 font=(FONT, 8)).pack(side="left", padx=(3, 0))
-        BevelButton(interval, "Apply time", self.apply_potion_interval
-                    ).pack(side="left", padx=(8, 0), pady=1)
-        label(2, "End after (signals)")
-        limit = tk.Frame(settings, bg=PANEL)
-        limit.grid(row=2, column=1, sticky="e")
+
+        interval = tk.Frame(potion_card, bg=PANEL)
+        interval.pack(fill="x", pady=(5, 0))
+        tk.Label(interval, text="Signal every", bg=PANEL, fg=TEXT,
+                 font=(FONT, 9)).pack(anchor="w")
+        interval_controls = tk.Frame(interval, bg=PANEL)
+        interval_controls.pack(fill="x")
+        make_spin(interval_controls, self.interval_hours_var, 0, 999, 1,
+                  width=5).pack(side="left")
+        tk.Label(interval_controls, text="hr", bg=PANEL, fg=TEXT,
+                 font=(FONT, 8)).pack(side="left", padx=(3, 6))
+        make_spin(interval_controls, self.interval_var, 0, 59, 1,
+                  width=5).pack(side="left")
+        tk.Label(interval_controls, text="min", bg=PANEL, fg=TEXT,
+                 font=(FONT, 8)).pack(side="left", padx=(3, 6))
+        make_spin(interval_controls, self.interval_seconds_var, 0, 59, 1,
+                  width=5).pack(side="left")
+        tk.Label(interval_controls, text="sec", bg=PANEL, fg=TEXT,
+                 font=(FONT, 8)).pack(side="left", padx=(3, 5))
+        BevelButton(interval_controls, "Apply time", self.apply_potion_interval
+                    ).pack(side="left", padx=(5, 0), pady=1)
+
+        limit_row = tk.Frame(potion_card, bg=PANEL)
+        limit_row.pack(fill="x", pady=(5, 0))
+        tk.Label(limit_row, text="End after (signals)", bg=PANEL, fg=TEXT,
+                 font=(FONT, 9)).pack(side="left")
+        limit = tk.Frame(limit_row, bg=PANEL)
+        limit.pack(side="right")
         make_spin(limit, self.signal_limit_var, 0, 999, 1).pack(side="left")
         tk.Label(limit, text="0 = unlimited", bg=PANEL, fg=MUTED,
                  font=(FONT, 8)).pack(side="left", padx=(6, 0))
-        label(3, "Sound")
-        sound_controls = tk.Frame(settings, bg=PANEL)
-        sound_controls.grid(row=3, column=1, sticky="e")
+
+        sound_row = tk.Frame(potion_card, bg=PANEL)
+        sound_row.pack(fill="x", pady=(5, 0))
+        tk.Label(sound_row, text="Sound", bg=PANEL, fg=TEXT,
+                 font=(FONT, 9)).pack(side="left")
+        sound_controls = tk.Frame(sound_row, bg=PANEL)
+        sound_controls.pack(side="right")
         sound_opt = tk.OptionMenu(sound_controls, self.sound_var, *SOUND_PRESETS)
         sound_opt.config(bg=BTN, fg=TEXT, activebackground=BTN_HOVER,
                          activeforeground=YELLOW, relief="raised", bd=2,
                          highlightthickness=0, font=(FONT, 9, "bold"),
-                         width=14, anchor="w", cursor="hand2")
+                         width=max(map(len, [CHOOSE_SOUND] + list(SOUND_PRESETS))),
+                         anchor="w", cursor="hand2")
         sound_opt["menu"].config(bg=PANEL, fg=TEXT, activebackground=BTN,
                                  activeforeground=YELLOW, font=(FONT, 9), bd=1)
         sound_opt.pack(side="left")
         BevelButton(
             sound_controls, "Test sound",
-            lambda: play_sound(1, self.volume_var.get(), self.sound_var.get())
+            lambda: self.test_sound(self.sound_var)
         ).pack(side="left", padx=(5, 0))
-        # --- big clock with shadow
-        clock_panel = inset(potion_card, bg=PANEL)
-        clock_panel.pack(fill="x", pady=(6, 0))
-        self.clock = tk.Canvas(clock_panel, width=self.BAR_W + 12, height=50,
-                               bg=PANEL, highlightthickness=0)
-        self.clock.pack()
-        self.time_shadow = self.clock.create_text(
-            self.BAR_W // 2 + 8, 26, text="--:--:--", fill=SHADOW,
-            font=(FONT, 25, "bold"))
-        self.time_txt = self.clock.create_text(
-            self.BAR_W // 2 + 6, 24, text="--:--:--", fill=YELLOW,
-            font=(FONT, 25, "bold"))
+        self.clock = tk.Label(
+            potion_card, text="--:--:--", bg=PANEL, fg=YELLOW,
+            font=(FONT, 18, "bold"))
+        self.clock.pack(pady=(5, 0))
         self.potion_status = tk.Label(
             potion_card, text="Choose a potion or enter a custom interval",
             bg=PANEL, fg=MUTED, font=(FONT, 8), wraplength=480)
@@ -567,6 +635,7 @@ class TimerApp:
 
         self._build_amulet_timer(left_column)
         self._build_ring_timer(right_column)
+        self._build_imbuing_timer(right_column)
         tk.Frame(right_column, bg=BG).pack(fill="both", expand=True)
         self._build_volume_section(right_column)
         self.reset_display()
@@ -578,14 +647,17 @@ class TimerApp:
         """Picking a potion sets the signal interval to its duration."""
         minutes = POTIONS.get(name)
         if minutes is None:  # "Choose your potion": leave the custom interval alone
+            self.potion_custom_edited = True
             if not self.running:
                 self._show_potion_ready(
                     "Choose a potion or enter a custom interval")
             return
+        self.potion_custom_edited = False
         self._setting = True
         try:
-            self.interval_var.set(fmt_minutes(minutes))
-            self.interval_seconds_var.set("0")
+            set_duration_fields(
+                round(minutes * 60), self.interval_hours_var,
+                self.interval_var, self.interval_seconds_var)
         finally:
             self._setting = False
         if not self.running:
@@ -660,6 +732,28 @@ class TimerApp:
             icons[label] = tk.PhotoImage(width=ICON_SIZE, height=ICON_SIZE)
         return icons
 
+    def load_imbuing_icons(self):
+        """Loads imbuement images from images/imbuing."""
+        base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+        files = find_icon_files(base, (os.path.join("images", "imbuing"),))
+        icons = {
+            CHOOSE_IMBUEMENT: tk.PhotoImage(width=ICON_SIZE, height=ICON_SIZE)
+        }
+        for label, (name, _hours) in IMBUEMENTS.items():
+            path = match_icon(name, files)
+            if path:
+                try:
+                    image = tk.PhotoImage(file=path)
+                    factor = -(-max(image.width(), image.height()) // ICON_SIZE)
+                    if factor > 1:
+                        image = image.subsample(factor, factor)
+                    icons[label] = image
+                    continue
+                except tk.TclError as exc:
+                    print(f"Could not load imbuement icon {path}: {exc}")
+            icons[label] = tk.PhotoImage(width=ICON_SIZE, height=ICON_SIZE)
+        return icons
+
     def _build_amulet_timer(self, parent):
         card = inset(parent, padx=8, pady=6)
         card.pack(fill="x", pady=(10, 0))
@@ -695,10 +789,14 @@ class TimerApp:
                  font=(FONT, 9)).pack(anchor="w")
         time_controls = tk.Frame(remaining, bg=PANEL)
         time_controls.pack(fill="x")
-        make_spin(time_controls, self.amulet_remaining_var, 0, 999, 1,
+        make_spin(time_controls, self.amulet_hours_var, 0, 9999, 1,
+                  width=5).pack(side="left")
+        tk.Label(time_controls, text="hr", bg=PANEL, fg=TEXT,
+                 font=(FONT, 8)).pack(side="left", padx=(3, 6))
+        make_spin(time_controls, self.amulet_remaining_var, 0, 59, 1,
                   width=5).pack(side="left")
         tk.Label(time_controls, text="min", bg=PANEL, fg=TEXT,
-                 font=(FONT, 8)).pack(side="left", padx=(3, 8))
+                 font=(FONT, 8)).pack(side="left", padx=(3, 6))
         make_spin(time_controls, self.amulet_seconds_var, 0, 59, 1,
                   width=5).pack(side="left")
         tk.Label(time_controls, text="sec", bg=PANEL, fg=TEXT,
@@ -717,14 +815,14 @@ class TimerApp:
         sound_option.config(bg=BTN, fg=TEXT, activebackground=BTN_HOVER,
                             activeforeground=YELLOW, relief="raised", bd=2,
                             highlightthickness=0, font=(FONT, 9, "bold"),
-                            width=14, anchor="w", cursor="hand2")
+                            width=max(map(len, [CHOOSE_SOUND] + list(SOUND_PRESETS))),
+                            anchor="w", cursor="hand2")
         sound_option["menu"].config(bg=PANEL, fg=TEXT, activebackground=BTN,
                                     activeforeground=YELLOW, font=(FONT, 9), bd=1)
         sound_option.pack(side="left")
         BevelButton(
             sound_controls, "Test sound",
-            lambda: play_sound(1, self.volume_var.get(),
-                               self.amulet_sound_var.get())
+            lambda: self.test_sound(self.amulet_sound_var)
         ).pack(side="left", padx=(5, 0))
 
         initial_amulet = AMULETS.get(self.amulet_var.get())
@@ -751,8 +849,9 @@ class TimerApp:
         if label == CHOOSE_AMULET:
             return
         _name, minutes = AMULETS[label]
-        self.amulet_remaining_var.set(str(minutes))
-        self.amulet_seconds_var.set("0")
+        set_duration_fields(
+            minutes * 60, self.amulet_hours_var,
+            self.amulet_remaining_var, self.amulet_seconds_var)
         if self.amulet_running:
             self.apply_amulet_remaining()
         else:
@@ -774,17 +873,16 @@ class TimerApp:
             self.start_amulet_timer()
 
     def _read_amulet_remaining(self):
-        minutes = int(self.amulet_remaining_var.get())
-        seconds = int(self.amulet_seconds_var.get())
-        if minutes < 0 or not 0 <= seconds <= 59:
-            raise ValueError("Minutes must be non-negative and seconds between 0 and 59.")
-        return minutes * 60 + seconds
+        return read_duration_fields(
+            self.amulet_hours_var, self.amulet_remaining_var,
+            self.amulet_seconds_var)
 
     def start_amulet_timer(self):
         try:
             remaining = self._read_amulet_remaining()
         except ValueError:
-            messagebox.showerror("Error", "Enter valid minutes and seconds.")
+            messagebox.showerror(
+                "Error", "Enter valid hours, minutes, and seconds.")
             return
         if remaining <= 0:
             messagebox.showerror("Error", "The remaining time must be greater than zero.")
@@ -800,8 +898,9 @@ class TimerApp:
         remaining = max(0, math.ceil(self.amulet_end_time - time.monotonic()))
         self.amulet_running = False
         self.amulet_start_btn.restyle("Start amulet timer", GREEN_TXT)
-        self.amulet_remaining_var.set(str(remaining // 60))
-        self.amulet_seconds_var.set(str(remaining % 60))
+        set_duration_fields(
+            remaining, self.amulet_hours_var,
+            self.amulet_remaining_var, self.amulet_seconds_var)
         self.amulet_clock.config(text=fmt(remaining))
         self.amulet_status.config(text="Amulet timer stopped")
         fraction = remaining / self.amulet_total_s if self.amulet_total_s else 0
@@ -812,7 +911,8 @@ class TimerApp:
         try:
             remaining = self._read_amulet_remaining()
         except ValueError:
-            messagebox.showerror("Error", "Enter valid minutes and seconds.")
+            messagebox.showerror(
+                "Error", "Enter valid hours, minutes, and seconds.")
             return
         self.amulet_clock.config(text=fmt(remaining))
         if remaining == 0:
@@ -835,12 +935,12 @@ class TimerApp:
         self.amulet_running = False
         self.amulet_start_btn.restyle("Start amulet timer", GREEN_TXT)
         self.amulet_clock.config(text="00:00:00")
-        self.amulet_remaining_var.set("0")
-        self.amulet_seconds_var.set("0")
+        set_duration_fields(
+            0, self.amulet_hours_var,
+            self.amulet_remaining_var, self.amulet_seconds_var)
         self.amulet_status.config(text="Amulet time expired")
         self.set_bar(self.amulet_bar, self.amulet_bar_fill, 0, "#00bc00")
-        play_sound(3, self.volume_var.get(), self.amulet_sound_var.get(),
-                   finish=True)
+        self.play_selected_sound(self.amulet_sound_var, finish=True)
 
     def tick_amulet_timer(self):
         if not self.amulet_running:
@@ -857,10 +957,10 @@ class TimerApp:
         self.root.after(200, self.tick_amulet_timer)
 
     def _build_ring_timer(self, parent):
-        card = inset(parent, padx=8, pady=6)
-        card.pack(fill="x", pady=(10, 0))
+        card = inset(parent, padx=8, pady=4)
+        card.pack(fill="x", pady=(7, 0))
         tk.Label(card, text="Ring Timer", bg=PANEL, fg=YELLOW,
-                 font=(FONT, 11, "bold")).pack(anchor="w", pady=(0, 5))
+                 font=(FONT, 11, "bold")).pack(anchor="w", pady=(0, 2))
 
         selection = tk.Frame(card, bg=PANEL)
         selection.pack(fill="x")
@@ -886,15 +986,19 @@ class TimerApp:
         self.ring_var.trace_add("write", self.update_ring_icon)
 
         remaining = tk.Frame(card, bg=PANEL)
-        remaining.pack(fill="x", pady=(5, 0))
+        remaining.pack(fill="x", pady=(2, 0))
         tk.Label(remaining, text="Time remaining", bg=PANEL, fg=TEXT,
                  font=(FONT, 9)).pack(anchor="w")
         time_controls = tk.Frame(remaining, bg=PANEL)
         time_controls.pack(fill="x")
-        make_spin(time_controls, self.ring_remaining_var, 0, 999, 1,
+        make_spin(time_controls, self.ring_hours_var, 0, 9999, 1,
+                  width=5).pack(side="left")
+        tk.Label(time_controls, text="hr", bg=PANEL, fg=TEXT,
+                 font=(FONT, 8)).pack(side="left", padx=(3, 6))
+        make_spin(time_controls, self.ring_remaining_var, 0, 59, 1,
                   width=5).pack(side="left")
         tk.Label(time_controls, text="min", bg=PANEL, fg=TEXT,
-                 font=(FONT, 8)).pack(side="left", padx=(3, 8))
+                 font=(FONT, 8)).pack(side="left", padx=(3, 6))
         make_spin(time_controls, self.ring_seconds_var, 0, 59, 1,
                   width=5).pack(side="left")
         tk.Label(time_controls, text="sec", bg=PANEL, fg=TEXT,
@@ -903,7 +1007,7 @@ class TimerApp:
                     ).pack(side="left", padx=(5, 0), pady=1)
 
         sound_row = tk.Frame(card, bg=PANEL)
-        sound_row.pack(fill="x", pady=(5, 0))
+        sound_row.pack(fill="x", pady=(2, 0))
         tk.Label(sound_row, text="Sound", bg=PANEL, fg=TEXT,
                  font=(FONT, 9)).pack(side="left")
         sound_controls = tk.Frame(sound_row, bg=PANEL)
@@ -913,19 +1017,20 @@ class TimerApp:
         sound_option.config(bg=BTN, fg=TEXT, activebackground=BTN_HOVER,
                             activeforeground=YELLOW, relief="raised", bd=2,
                             highlightthickness=0, font=(FONT, 9, "bold"),
-                            width=14, anchor="w", cursor="hand2")
+                            width=max(map(len, [CHOOSE_SOUND] + list(SOUND_PRESETS))),
+                            anchor="w", cursor="hand2")
         sound_option["menu"].config(bg=PANEL, fg=TEXT, activebackground=BTN,
                                     activeforeground=YELLOW, font=(FONT, 9), bd=1)
         sound_option.pack(side="left")
         BevelButton(
             sound_controls, "Test sound",
-            lambda: play_sound(1, self.volume_var.get(), self.ring_sound_var.get())
+            lambda: self.test_sound(self.ring_sound_var)
         ).pack(side="left", padx=(5, 0))
 
         self.ring_clock = tk.Label(
             card, text="--:--:--", bg=PANEL, fg=YELLOW,
             font=(FONT, 18, "bold"))
-        self.ring_clock.pack(pady=(5, 0))
+        self.ring_clock.pack(pady=(2, 0))
         self.ring_status = tk.Label(
             card, text="Choose a ring or enter a custom time",
             bg=PANEL, fg=MUTED, font=(FONT, 8))
@@ -933,16 +1038,105 @@ class TimerApp:
         self.ring_bar, self.ring_bar_fill = self._make_bar(card)
 
         buttons = tk.Frame(card, bg=PANEL)
-        buttons.pack(fill="x", pady=(5, 0))
+        buttons.pack(fill="x", pady=(2, 0))
         self.ring_start_btn = BevelButton(
             buttons, "Start ring timer", self.toggle_ring_timer, fg=GREEN_TXT)
         self.ring_start_btn.pack(fill="x")
 
+    def _build_imbuing_timer(self, parent):
+        card = inset(parent, padx=8, pady=4)
+        card.pack(fill="x", pady=(7, 0))
+        tk.Label(card, text="Imbuing Timer", bg=PANEL, fg=YELLOW,
+                 font=(FONT, 11, "bold")).pack(anchor="w", pady=(0, 2))
+
+        selection = tk.Frame(card, bg=PANEL)
+        selection.pack(fill="x")
+        tk.Label(selection, text="Imbuement", bg=PANEL, fg=TEXT,
+                 font=(FONT, 9)).pack(side="left")
+        self.imbuing_icon_lbl = tk.Label(
+            selection, bg=PANEL,
+            image=self.imbuing_icons[self.imbuing_var.get()])
+        self.imbuing_icon_lbl.pack(side="left", padx=(8, 5))
+        option = tk.OptionMenu(
+            selection, self.imbuing_var, CHOOSE_IMBUEMENT, *IMBUEMENTS,
+            command=self.on_imbuement_selected)
+        option.config(bg=BTN, fg=TEXT, activebackground=BTN_HOVER,
+                      activeforeground=YELLOW, relief="raised", bd=2,
+                      highlightthickness=0, font=(FONT, 8, "bold"),
+                      width=max(map(len, [CHOOSE_IMBUEMENT] + list(IMBUEMENTS))),
+                      anchor="w", cursor="hand2")
+        option["menu"].config(bg=PANEL, fg=TEXT, activebackground=BTN,
+                              activeforeground=YELLOW, font=(FONT, 8), bd=1)
+        for index, label in enumerate([CHOOSE_IMBUEMENT] + list(IMBUEMENTS)):
+            option["menu"].entryconfigure(
+                index, image=self.imbuing_icons[label], compound="left")
+        option.pack(side="left", padx=(5, 0))
+        self.imbuing_var.trace_add("write", self.update_imbuing_icon)
+
+        remaining = tk.Frame(card, bg=PANEL)
+        remaining.pack(fill="x", pady=(2, 0))
+        tk.Label(remaining, text="Time remaining", bg=PANEL, fg=TEXT,
+                 font=(FONT, 9)).pack(anchor="w")
+        time_controls = tk.Frame(remaining, bg=PANEL)
+        time_controls.pack(fill="x")
+        make_spin(time_controls, self.imbuing_hours_var, 0, 9999, 1,
+                  width=5).pack(side="left")
+        tk.Label(time_controls, text="hr", bg=PANEL, fg=TEXT,
+                 font=(FONT, 8)).pack(side="left", padx=(3, 6))
+        make_spin(time_controls, self.imbuing_remaining_var, 0, 59, 1,
+                  width=5).pack(side="left")
+        tk.Label(time_controls, text="min", bg=PANEL, fg=TEXT,
+                 font=(FONT, 8)).pack(side="left", padx=(3, 6))
+        make_spin(time_controls, self.imbuing_seconds_var, 0, 59, 1,
+                  width=5).pack(side="left")
+        tk.Label(time_controls, text="sec", bg=PANEL, fg=TEXT,
+                 font=(FONT, 8)).pack(side="left", padx=(3, 5))
+        BevelButton(time_controls, "Apply time", self.apply_imbuing_remaining
+                    ).pack(side="left", padx=(5, 0), pady=1)
+
+        sound_row = tk.Frame(card, bg=PANEL)
+        sound_row.pack(fill="x", pady=(2, 0))
+        tk.Label(sound_row, text="Sound", bg=PANEL, fg=TEXT,
+                 font=(FONT, 9)).pack(side="left")
+        sound_controls = tk.Frame(sound_row, bg=PANEL)
+        sound_controls.pack(side="right")
+        sound_option = tk.OptionMenu(
+            sound_controls, self.imbuing_sound_var, *SOUND_PRESETS)
+        sound_option.config(bg=BTN, fg=TEXT, activebackground=BTN_HOVER,
+                            activeforeground=YELLOW, relief="raised", bd=2,
+                            highlightthickness=0, font=(FONT, 9, "bold"),
+                            width=max(map(len, [CHOOSE_SOUND] + list(SOUND_PRESETS))),
+                            anchor="w", cursor="hand2")
+        sound_option["menu"].config(bg=PANEL, fg=TEXT, activebackground=BTN,
+                                    activeforeground=YELLOW, font=(FONT, 9), bd=1)
+        sound_option.pack(side="left")
+        BevelButton(
+            sound_controls, "Test sound",
+            lambda: self.test_sound(self.imbuing_sound_var)
+        ).pack(side="left", padx=(5, 0))
+
+        self.imbuing_clock = tk.Label(
+            card, text="--:--:--", bg=PANEL, fg=YELLOW,
+            font=(FONT, 18, "bold"))
+        self.imbuing_clock.pack(pady=(2, 0))
+        self.imbuing_status = tk.Label(
+            card, text="Choose an imbuement or enter a custom time",
+            bg=PANEL, fg=MUTED, font=(FONT, 8))
+        self.imbuing_status.pack()
+        self.imbuing_bar, self.imbuing_bar_fill = self._make_bar(card)
+
+        buttons = tk.Frame(card, bg=PANEL)
+        buttons.pack(fill="x", pady=(2, 0))
+        self.imbuing_start_btn = BevelButton(
+            buttons, "Start imbuing timer", self.toggle_imbuing_timer,
+            fg=GREEN_TXT)
+        self.imbuing_start_btn.pack(fill="x")
+
     def _build_volume_section(self, parent):
-        card = inset(parent, padx=8, pady=6)
-        card.pack(fill="x", pady=(10, 0))
+        card = inset(parent, padx=8, pady=4)
+        card.pack(fill="x", pady=(4, 0))
         tk.Label(card, text="Volume", bg=PANEL, fg=YELLOW,
-                 font=(FONT, 11, "bold")).pack(anchor="w", pady=(0, 5))
+                 font=(FONT, 11, "bold")).pack(anchor="w", pady=(0, 2))
         row = tk.Frame(card, bg=PANEL)
         row.pack(fill="x")
         tk.Label(row, text="Alert volume (all timers)", bg=PANEL, fg=TEXT,
@@ -961,8 +1155,9 @@ class TimerApp:
             return
         _name, minutes = RINGS[label]
         total_seconds = round(minutes * 60)
-        self.ring_remaining_var.set(str(total_seconds // 60))
-        self.ring_seconds_var.set(str(total_seconds % 60))
+        set_duration_fields(
+            total_seconds, self.ring_hours_var,
+            self.ring_remaining_var, self.ring_seconds_var)
         if self.ring_running:
             self.apply_ring_remaining()
         else:
@@ -984,17 +1179,16 @@ class TimerApp:
             self.start_ring_timer()
 
     def _read_ring_remaining(self):
-        minutes = int(self.ring_remaining_var.get())
-        seconds = int(self.ring_seconds_var.get())
-        if minutes < 0 or not 0 <= seconds <= 59:
-            raise ValueError("Minutes must be non-negative and seconds between 0 and 59.")
-        return minutes * 60 + seconds
+        return read_duration_fields(
+            self.ring_hours_var, self.ring_remaining_var,
+            self.ring_seconds_var)
 
     def start_ring_timer(self):
         try:
             remaining = self._read_ring_remaining()
         except ValueError:
-            messagebox.showerror("Error", "Enter valid minutes and seconds.")
+            messagebox.showerror(
+                "Error", "Enter valid hours, minutes, and seconds.")
             return
         if remaining <= 0:
             messagebox.showerror("Error", "The remaining time must be greater than zero.")
@@ -1010,8 +1204,9 @@ class TimerApp:
         remaining = max(0, math.ceil(self.ring_end_time - time.monotonic()))
         self.ring_running = False
         self.ring_start_btn.restyle("Start ring timer", GREEN_TXT)
-        self.ring_remaining_var.set(str(remaining // 60))
-        self.ring_seconds_var.set(str(remaining % 60))
+        set_duration_fields(
+            remaining, self.ring_hours_var,
+            self.ring_remaining_var, self.ring_seconds_var)
         self.ring_clock.config(text=fmt(remaining))
         self.ring_status.config(text="Ring timer stopped")
         fraction = remaining / self.ring_total_s if self.ring_total_s else 0
@@ -1022,7 +1217,8 @@ class TimerApp:
         try:
             remaining = self._read_ring_remaining()
         except ValueError:
-            messagebox.showerror("Error", "Enter valid minutes and seconds.")
+            messagebox.showerror(
+                "Error", "Enter valid hours, minutes, and seconds.")
             return
         self.ring_clock.config(text=fmt(remaining))
         if remaining == 0:
@@ -1044,12 +1240,12 @@ class TimerApp:
         self.ring_running = False
         self.ring_start_btn.restyle("Start ring timer", GREEN_TXT)
         self.ring_clock.config(text="00:00:00")
-        self.ring_remaining_var.set("0")
-        self.ring_seconds_var.set("0")
+        set_duration_fields(
+            0, self.ring_hours_var,
+            self.ring_remaining_var, self.ring_seconds_var)
         self.ring_status.config(text="Ring time expired")
         self.set_bar(self.ring_bar, self.ring_bar_fill, 0, "#00bc00")
-        play_sound(3, self.volume_var.get(), self.ring_sound_var.get(),
-                   finish=True)
+        self.play_selected_sound(self.ring_sound_var, finish=True)
 
     def tick_ring_timer(self):
         if not self.ring_running:
@@ -1065,6 +1261,119 @@ class TimerApp:
                      hp_color(fraction))
         self.root.after(200, self.tick_ring_timer)
 
+    def on_imbuement_selected(self, label):
+        """Load the selected imbuement duration into the time fields."""
+        if label == CHOOSE_IMBUEMENT:
+            return
+        _name, hours = IMBUEMENTS[label]
+        total_seconds = hours * 3600
+        set_duration_fields(
+            total_seconds, self.imbuing_hours_var,
+            self.imbuing_remaining_var, self.imbuing_seconds_var)
+        if self.imbuing_running:
+            self.apply_imbuing_remaining()
+        else:
+            self.imbuing_total_s = total_seconds
+            self.imbuing_clock.config(text=fmt(total_seconds))
+            self.imbuing_status.config(
+                text="Ready — edit the remaining time or start the preset")
+            self.set_bar(self.imbuing_bar, self.imbuing_bar_fill, 1, hp_color(1))
+
+    def update_imbuing_icon(self, *_):
+        image = self.imbuing_icons.get(self.imbuing_var.get())
+        if image is not None:
+            self.imbuing_icon_lbl.configure(image=image)
+
+    def toggle_imbuing_timer(self):
+        if self.imbuing_running:
+            self.stop_imbuing_timer()
+        else:
+            self.start_imbuing_timer()
+
+    def _read_imbuing_remaining(self):
+        return read_duration_fields(
+            self.imbuing_hours_var, self.imbuing_remaining_var,
+            self.imbuing_seconds_var)
+
+    def start_imbuing_timer(self):
+        try:
+            remaining = self._read_imbuing_remaining()
+        except ValueError:
+            messagebox.showerror(
+                "Error", "Enter valid hours, minutes, and seconds.")
+            return
+        if remaining <= 0:
+            messagebox.showerror("Error", "The remaining time must be greater than zero.")
+            return
+        self.imbuing_running = True
+        self.imbuing_total_s = remaining
+        self.imbuing_end_time = time.monotonic() + remaining
+        self.imbuing_start_btn.restyle("Stop imbuing timer", RED_TXT)
+        self.imbuing_status.config(text="Imbuing timer running")
+        self.tick_imbuing_timer()
+
+    def stop_imbuing_timer(self):
+        remaining = max(0, math.ceil(self.imbuing_end_time - time.monotonic()))
+        self.imbuing_running = False
+        self.imbuing_start_btn.restyle("Start imbuing timer", GREEN_TXT)
+        set_duration_fields(
+            remaining, self.imbuing_hours_var,
+            self.imbuing_remaining_var, self.imbuing_seconds_var)
+        self.imbuing_clock.config(text=fmt(remaining))
+        self.imbuing_status.config(text="Imbuing timer stopped")
+        fraction = remaining / self.imbuing_total_s if self.imbuing_total_s else 0
+        self.set_bar(self.imbuing_bar, self.imbuing_bar_fill, fraction,
+                     hp_color(fraction))
+
+    def apply_imbuing_remaining(self):
+        try:
+            remaining = self._read_imbuing_remaining()
+        except ValueError:
+            messagebox.showerror(
+                "Error", "Enter valid hours, minutes, and seconds.")
+            return
+        self.imbuing_clock.config(text=fmt(remaining))
+        if remaining == 0:
+            if self.imbuing_running:
+                self.finish_imbuing_timer()
+            else:
+                self.imbuing_status.config(text="Ready")
+                self.set_bar(self.imbuing_bar, self.imbuing_bar_fill, 0,
+                             "#00bc00")
+            return
+        self.imbuing_total_s = remaining
+        if self.imbuing_running:
+            self.imbuing_end_time = time.monotonic() + remaining
+            self.imbuing_status.config(text="Imbuing timer adjusted")
+        else:
+            self.imbuing_status.config(text="Ready — remaining time set")
+        self.set_bar(self.imbuing_bar, self.imbuing_bar_fill, 1, hp_color(1))
+
+    def finish_imbuing_timer(self):
+        self.imbuing_running = False
+        self.imbuing_start_btn.restyle("Start imbuing timer", GREEN_TXT)
+        self.imbuing_clock.config(text="00:00:00")
+        set_duration_fields(
+            0, self.imbuing_hours_var,
+            self.imbuing_remaining_var, self.imbuing_seconds_var)
+        self.imbuing_status.config(text="Imbuement time expired")
+        self.set_bar(self.imbuing_bar, self.imbuing_bar_fill, 0, "#00bc00")
+        self.play_selected_sound(self.imbuing_sound_var, finish=True)
+
+    def tick_imbuing_timer(self):
+        if not self.imbuing_running:
+            return
+        remaining = self.imbuing_end_time - time.monotonic()
+        if remaining <= 0:
+            self.finish_imbuing_timer()
+            return
+        seconds_left = math.ceil(remaining)
+        self.imbuing_clock.config(text=fmt(seconds_left))
+        fraction = remaining / self.imbuing_total_s
+        self.set_bar(self.imbuing_bar, self.imbuing_bar_fill, fraction,
+                     hp_color(fraction))
+        self.root.after(200, self.tick_imbuing_timer)
+
     def update_potion_icon(self, *_):
         img = self.potion_icons.get(self.potion_var.get())
         if img is not None:
@@ -1072,6 +1381,8 @@ class TimerApp:
 
     def on_manual_edit(self, *_):
         """Typing your own interval switches the dropdown back to Custom."""
+        if not self._setting:
+            self.potion_custom_edited = True
         if not self._setting and self.potion_var.get() != CUSTOM:
             self.potion_var.set(CUSTOM)
         if not self._setting and not self.running:
@@ -1080,16 +1391,11 @@ class TimerApp:
 
     def _show_potion_ready(self, status):
         try:
-            minutes = float(self.interval_var.get().replace(",", "."))
-            seconds = int(self.interval_seconds_var.get())
+            interval = read_duration_fields(
+                self.interval_hours_var, self.interval_var,
+                self.interval_seconds_var)
         except ValueError:
-            minutes, seconds = -1, -1
-        if minutes < 0 or not 0 <= seconds <= 59:
-            self.set_time_text("--:--:--")
-            self.potion_status.config(text=status)
-            self.set_bar(self.hp, self.hp_fill, 0, "#00bc00")
-            return
-        interval = round(minutes * 60) + seconds
+            interval = 0
         if interval <= 0:
             self.set_time_text("--:--:--")
             self.potion_status.config(text=status)
@@ -1101,16 +1407,13 @@ class TimerApp:
 
     def apply_potion_interval(self):
         try:
-            minutes = float(self.interval_var.get().replace(",", "."))
-            seconds = int(self.interval_seconds_var.get())
+            interval = read_duration_fields(
+                self.interval_hours_var, self.interval_var,
+                self.interval_seconds_var)
         except ValueError:
-            messagebox.showerror("Error", "Enter valid minutes and seconds.")
-            return
-        if minutes < 0 or not 0 <= seconds <= 59:
             messagebox.showerror(
-                "Error", "Minutes must be non-negative and seconds between 0 and 59.")
+                "Error", "Enter valid hours, minutes, and seconds.")
             return
-        interval = minutes * 60 + seconds
         if interval <= 0:
             messagebox.showerror("Error", "The interval must be greater than zero.")
             return
@@ -1198,8 +1501,7 @@ class TimerApp:
 
     # ------------------------------------------------------- drawing -------
     def set_time_text(self, text, color=YELLOW):
-        self.clock.itemconfigure(self.time_txt, text=text, fill=color)
-        self.clock.itemconfigure(self.time_shadow, text=text)
+        self.clock.config(text=text, fg=color)
 
     def set_bar(self, canvas, item, fraction, color):
         w = self.BAR_W * max(0.0, min(1.0, fraction))
@@ -1207,12 +1509,26 @@ class TimerApp:
         canvas.itemconfigure(item, fill=color)
 
     def reset_display(self):
+        if self.potion_var.get() == CUSTOM and not self.potion_custom_edited:
+            self.set_time_text("--:--:--")
+            self.potion_status.config(
+                text="Choose a potion or enter a custom interval")
+            self.set_bar(self.hp, self.hp_fill, 0, "#00bc00")
+            return
         status = ("Choose a potion or enter a custom interval"
                   if self.potion_var.get() == CUSTOM
                   else "Ready — edit the interval or start the preset")
         self._show_potion_ready(status)
 
     # ------------------------------------------------------- controls ------
+    def test_sound(self, sound_var):
+        self.play_selected_sound(sound_var, times=1)
+
+    def play_selected_sound(self, sound_var, times=3, finish=False):
+        sound = sound_var.get()
+        if sound in SOUND_PRESETS:
+            play_sound(times, self.volume_var.get(), sound, finish=finish)
+
     def toggle(self):
         if self.running:
             self.stop()
@@ -1221,19 +1537,18 @@ class TimerApp:
 
     def start(self):
         try:
-            interval_min = float(self.interval_var.get().replace(",", "."))
-            interval_seconds = int(self.interval_seconds_var.get())
+            interval_total = read_duration_fields(
+                self.interval_hours_var, self.interval_var,
+                self.interval_seconds_var)
             signal_limit = int(self.signal_limit_var.get())
         except ValueError:
             messagebox.showerror(
-                "Error", "Please enter valid minutes, seconds, and signal limit.")
+                "Error", "Please enter valid hours, minutes, seconds, and signal limit.")
             return
-        if (interval_min < 0 or not 0 <= interval_seconds <= 59
-                or signal_limit < 0):
+        if signal_limit < 0:
             messagebox.showerror(
-                "Error", "Minutes and signal limit must be non-negative; seconds must be between 0 and 59.")
+                "Error", "The signal limit must be non-negative.")
             return
-        interval_total = interval_min * 60 + interval_seconds
         if interval_total <= 0:
             messagebox.showerror("Error", "The interval must be greater than zero.")
             return
@@ -1270,8 +1585,8 @@ class TimerApp:
             self.fired = max(self.fired + 1,
                              int((elapsed + 1e-6) // self.interval_s))
             reached_limit = self.signal_limit > 0 and self.fired >= self.signal_limit
-            play_sound(3, self.volume_var.get(), self.sound_var.get(),
-                       finish=reached_limit)
+            self.play_selected_sound(
+                self.sound_var, finish=reached_limit)
             if reached_limit:
                 self.finish()
                 return
