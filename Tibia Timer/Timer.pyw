@@ -1,0 +1,738 @@
+#!/usr/bin/env python3
+"""Timer Tibia: plays a sound every X minutes until you press Stop.
+
+Example: every 10 minutes = a sound each time a 10-minute potion runs out.
+Works on Windows, macOS and Linux. Needs only Python 3 with tkinter.
+"""
+import glob
+import ctypes
+import io
+import math
+import os
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import tkinter as tk
+import wave
+from tkinter import messagebox
+
+# ---------------------------------------------------------------- theme ----
+# Retro RPG palette: dark wood, warm stone, gold text, and an HP-style bar.
+BG = "#241b16"          # dark wood frame
+PANEL = "#3b2b1f"       # warm stone and wood panels
+BTN = "#735438"
+BTN_HOVER = "#8b6943"
+BAR_BG = "#17120f"
+LIGHT = "#9b754a"
+TEXT = "#d6c69a"
+MUTED = "#9a896b"
+YELLOW = "#e7c65a"
+SHADOW = "#000000"
+RED_TXT = "#e05b4f"
+GREEN_TXT = "#73c94a"
+
+FONT = "Courier New"
+
+
+def hp_color(fraction):
+    """Bar colour like a health bar: green -> yellow -> red."""
+    if fraction > 0.95:
+        return "#00bc00"
+    if fraction > 0.60:
+        return "#50a150"
+    if fraction > 0.30:
+        return "#a1a100"
+    if fraction > 0.08:
+        return "#bf0000"
+    if fraction > 0.03:
+        return "#910000"
+    return "#850c0c"
+
+
+# Timed potions: name -> duration in minutes (data from tibiawiki.com.br).
+# Edit freely: add new entries or change durations here.
+CUSTOM = "Custom (manual)"
+_POTION_MINUTES = [
+    ("Berserk Potion", 10),
+    ("Bullseye Potion", 10),
+    ("Mastermind Potion", 10),
+    ("Transcendence Potion", 10),
+    ("Bestiary Betterment", 60),
+    ("Charm Upgrade", 60),
+    ("Strike Enhancement", 60),
+    ("Wealth Duplex", 60),
+    ("Death Amplification", 60),
+    ("Earth Amplification", 60),
+    ("Energy Amplification", 60),
+    ("Fire Amplification", 60),
+    ("Holy Amplification", 60),
+    ("Ice Amplification", 60),
+    ("Physical Amplification", 60),
+    ("Death Resilience", 60),
+    ("Earth Resilience", 60),
+    ("Energy Resilience", 60),
+    ("Fire Resilience", 60),
+    ("Holy Resilience", 60),
+    ("Ice Resilience", 60),
+    ("Physical Resilience", 60),
+]
+
+
+def fmt_minutes(m):
+    return str(int(m)) if float(m).is_integer() else str(m)
+
+
+# menu label -> minutes
+POTIONS = {f"{name} ({fmt_minutes(m)} min)": m for name, m in _POTION_MINUTES}
+# menu label -> plain potion name (used to find icons)
+LABEL_TO_NAME = {f"{name} ({fmt_minutes(m)} min)": name for name, m in _POTION_MINUTES}
+
+
+# Generic colour-coded flask icons (drawn in code, 16x16 pixel art).
+# Your own icons (GIF or PNG) are used instead when they are found in
+# "images/potion icons". File names
+# should contain the potion name, e.g. "Berserk Potion.gif".
+ICON_FOLDERS = (os.path.join("images", "potion icons"),)
+ICON_EXTS = (".gif", ".png")
+ICON_SIZE = 32  # icons are shown at up to 32x32 px
+FLASK_MAP = [
+    "................",
+    ".....KKKKKK.....",
+    ".....KCCCCK.....",
+    "......KGGK......",
+    "......KGGK......",
+    "......KGGK......",
+    ".....KGGGGK.....",
+    "....KGLLLLGK....",
+    "...KGLLLLLLGK...",
+    "...KGLHLLLLGK...",
+    "...KGLHLLLLGK...",
+    "...KGLLLLLLGK...",
+    "...KGLLLLLLGK...",
+    "....KGLLLLGK....",
+    ".....KKKKKK.....",
+    "................",
+]
+POTION_COLORS = {
+    "Berserk Potion": "#c0392b",
+    "Bullseye Potion": "#3fa34d",
+    "Mastermind Potion": "#3b6fd6",
+    "Transcendence Potion": "#8e44ad",
+    "Bestiary Betterment": "#b9770e",
+    "Charm Upgrade": "#e84393",
+    "Strike Enhancement": "#e67e22",
+    "Wealth Duplex": "#d4a73c",
+}
+ELEMENT_COLORS = {
+    "Death": "#4a4a4a", "Earth": "#2e8b3a", "Energy": "#b05ad6",
+    "Fire": "#e8481c", "Holy": "#f5e6a0", "Ice": "#6fd3f0",
+    "Physical": "#a0a0a0",
+}
+
+
+def flask_colors(name):
+    """(liquid colour, cork colour) for a potion name."""
+    if name in POTION_COLORS:
+        return POTION_COLORS[name], "#8b5a2b"
+    element = name.split()[0]
+    cork = "#c8c8c8" if name.endswith("Resilience") else "#8b5a2b"
+    return ELEMENT_COLORS.get(element, "#888888"), cork
+
+
+def norm(text):
+    """'Berserk_Potion (1)' -> 'berserkpotion1' (for forgiving file matching)."""
+    return "".join(ch for ch in text.lower() if ch.isalnum())
+
+
+def find_icon_files(base):
+    """normalised file name -> path, for every GIF/PNG in the icon folders."""
+    files = {}
+    for folder in ICON_FOLDERS:
+        d = os.path.join(base, folder)
+        if not os.path.isdir(d):
+            continue
+        for fn in sorted(os.listdir(d)):
+            stem, ext = os.path.splitext(fn)
+            if ext.lower() in ICON_EXTS:
+                files.setdefault(norm(stem), os.path.join(d, fn))
+    return files
+
+
+def match_icon(name, files):
+    """Finds the file for a potion: exact name, name without 'Potion', or a
+    file name that contains the potion name."""
+    key = norm(name)
+    if key in files:
+        return files[key]
+    short = norm(name.replace(" Potion", ""))
+    if short in files:
+        return files[short]
+    hits = [p for k, p in files.items() if key in k]
+    return hits[0] if len(hits) == 1 else None
+
+
+def make_flask(liquid, cork):
+    img = tk.PhotoImage(width=16, height=16)
+    colors = {"K": "#1a1a1a", "C": cork, "G": "#9fb4c0", "H": "#ffffff", "L": liquid}
+    for y, row in enumerate(FLASK_MAP):
+        for x, ch in enumerate(row):
+            if ch in colors:
+                img.put(colors[ch], (x, y))
+    return img
+
+
+# ---------------------------------------------------------------- sound ----
+def _make_wav(volume, freq=1000, dur=0.3, rate=44100):
+    """Generates a short beep (sine wave) as WAV bytes; volume 0-100."""
+    amp = 32767 * (max(0, min(100, volume)) / 100.0) ** 2  # quadratic curve
+    n = int(rate * dur)
+    fade = int(rate * 0.01)  # 10 ms fade in/out, no clicks
+    frames = bytearray()
+    for i in range(n):
+        env = min(1.0, i / fade, (n - 1 - i) / fade) if fade else 1.0
+        sample = int(amp * env * math.sin(2 * math.pi * freq * i / rate))
+        frames += struct.pack("<h", sample)
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(bytes(frames))
+    return buf.getvalue()
+
+
+SOUND_PRESETS = {
+    "Tibia Bell": ((880, 0.12), (1175, 0.28)),
+    "Magic Spell": ((523, 0.12), (784, 0.14), (1047, 0.28)),
+    "War Horn": ((392, 0.35), (523, 0.35)),
+    "Alarm": ((740, 0.16), (587, 0.16)),
+    "Soft Ping": ((1047, 0.18),),
+}
+FINISH_SOUND = ((784, 0.16), (1047, 0.2), (1568, 0.42))
+
+
+def _beep_once(volume, freq=1000, dur=0.3):
+    if volume <= 0:
+        time.sleep(dur)
+        return
+    data = _make_wav(volume, freq, dur)
+    if sys.platform.startswith("win"):
+        import winsound
+        winsound.PlaySound(data, winsound.SND_MEMORY)
+        return
+    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
+        f.write(data)
+        path = f.name
+    try:
+        if sys.platform == "darwin":
+            subprocess.run(["afplay", path], check=False)
+        else:
+            for cmd in (["paplay", path], ["aplay", "-q", path]):
+                try:
+                    if subprocess.run(cmd, check=False,
+                                      stdout=subprocess.DEVNULL,
+                                      stderr=subprocess.DEVNULL).returncode == 0:
+                        return
+                except FileNotFoundError:
+                    continue
+            sys.stdout.write("\a")
+            sys.stdout.flush()
+    finally:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+
+def play_sound(times=3, volume=70, sound="Tibia Bell", finish=False):
+    """Plays the sound in a separate thread so the window does not freeze."""
+    notes = SOUND_PRESETS[sound]
+
+    def worker():
+        for _ in range(times):
+            for freq, dur in notes:
+                try:
+                    _beep_once(volume, freq, dur)
+                except Exception:
+                    pass
+                time.sleep(0.08)
+        if finish:
+            for freq, dur in FINISH_SOUND:
+                try:
+                    _beep_once(volume, freq, dur)
+                except Exception:
+                    pass
+                time.sleep(0.08)
+    threading.Thread(target=worker, daemon=True).start()
+
+
+def fmt(seconds):
+    seconds = max(0, int(round(seconds)))
+    h, rem = divmod(seconds, 3600)
+    m, s = divmod(rem, 60)
+    return f"{h:02d}:{m:02d}:{s:02d}"
+
+
+# ------------------------------------------------------------- widgets ----
+class BevelButton(tk.Label):
+    """Pixel-era client button that is pressed in when clicked."""
+
+    def __init__(self, master, text, command, fg=TEXT):
+        super().__init__(master, text=text, bg=BTN, fg=fg,
+                         font=(FONT, 10, "bold"), bd=3, relief="raised",
+                         padx=18, pady=6, cursor="hand2")
+        self.command = command
+        self.bind("<ButtonPress-1>", lambda e: self.configure(relief="sunken"))
+        self.bind("<ButtonRelease-1>", self._release)
+        self.bind("<Enter>", lambda e: self.configure(bg=BTN_HOVER))
+        self.bind("<Leave>", lambda e: self.configure(bg=BTN, relief="raised"))
+
+    def _release(self, event):
+        self.configure(relief="raised")
+        if 0 <= event.x < self.winfo_width() and 0 <= event.y < self.winfo_height():
+            self.command()
+
+    def restyle(self, text, fg):
+        self.configure(text=text, fg=fg)
+
+
+class VolumeSlider(tk.Canvas):
+    """0-100 slider in client style: inset track and grey knob."""
+
+    def __init__(self, master, variable, width=150, command=None):
+        super().__init__(master, width=width, height=22, bg=PANEL,
+                         highlightthickness=0, bd=0, cursor="hand2")
+        self.var = variable
+        self.w = width
+        self.pad = 8
+        self.command = command
+        self.bind("<Button-1>", self._set)
+        self.bind("<B1-Motion>", self._set)
+        self.draw()
+
+    def _set(self, event):
+        usable = self.w - 2 * self.pad
+        value = max(0, min(100, round((event.x - self.pad) / usable * 100)))
+        self.var.set(value)
+        self.draw()
+        if self.command:
+            self.command(value)
+
+    def draw(self):
+        self.delete("all")
+        v = self.var.get()
+        x = self.pad + (self.w - 2 * self.pad) * v / 100
+        self.create_rectangle(self.pad, 8, self.w - self.pad, 14,
+                              fill=BAR_BG, outline=LIGHT)
+        if v > 0:
+            self.create_rectangle(self.pad + 1, 9, x, 13, fill=YELLOW, outline="")
+        self.create_rectangle(x - 5, 2, x + 5, 20, fill="#8c8c8c", outline="#1a1a1a")
+        self.create_line(x - 4, 3, x + 4, 3, fill="#d0d0d0")
+        self.create_line(x - 4, 3, x - 4, 19, fill="#d0d0d0")
+
+
+def make_spin(parent, var, from_, to, inc):
+    return tk.Spinbox(parent, from_=from_, to=to, increment=inc,
+                      textvariable=var, width=7, justify="center",
+                      font=(FONT, 10, "bold"), bg="#201912", fg=YELLOW,
+                      insertbackground=YELLOW, buttonbackground=BTN,
+                      relief="sunken", bd=2, highlightthickness=0)
+
+
+def inset(parent, **kw):
+    """Inset panel."""
+    return tk.Frame(parent, bg=kw.pop("bg", PANEL), bd=2, relief="sunken", **kw)
+
+
+# ----------------------------------------------------------- application --
+class TimerApp:
+    BAR_W = 300
+
+    def __init__(self, root):
+        self.root = root
+        root.title("Timer Tibia")
+        root.configure(bg=BG)
+        root.resizable(False, False)
+        self.logo = None
+        self.set_icon()
+        self.potion_icons = self.load_potion_icons()
+
+        self.running = False
+        self.start_time = 0.0
+        self.interval_s = 0
+        self.fired = 0
+
+        self.interval_var = tk.StringVar(value="10")
+        self.interval_seconds_var = tk.StringVar(value="0")
+        self.signal_limit_var = tk.StringVar(value="0")
+        self.volume_var = tk.IntVar(value=70)
+        self.sound_var = tk.StringVar(value="Tibia Bell")
+        self._setting = False  # True while a potion fills in the fields
+        self.interval_var.trace_add("write", self.on_manual_edit)
+        self.interval_seconds_var.trace_add("write", self.on_manual_edit)
+
+        outer = tk.Frame(root, bg=BG, bd=3, relief="raised", padx=14, pady=12)
+        outer.pack()
+
+        # --- header
+        head = inset(outer)
+        head.pack(fill="x")
+        if self.logo:
+            tk.Label(head, image=self.logo, bg=PANEL).pack(side="left", padx=8, pady=6)
+        title = tk.Canvas(head, width=230, height=46, bg=PANEL, highlightthickness=0)
+        title.pack(side="left", padx=(4, 8))
+        title.create_text(2, 18, text="Timer Tibia", anchor="w",
+                          fill=SHADOW, font=(FONT, 17, "bold"))
+        title.create_text(0, 16, text="Timer Tibia", anchor="w",
+                          fill=YELLOW, font=(FONT, 17, "bold"))
+        title.create_text(1, 37, text="Potion and interval alarm timer", anchor="w",
+                          fill=MUTED, font=(FONT, 8))
+
+        # --- settings
+        card = inset(outer, padx=12, pady=6)
+        card.pack(fill="x", pady=(10, 0))
+        card.columnconfigure(0, weight=1)
+
+        def label(r, text):
+            tk.Label(card, text=text, bg=PANEL, fg=TEXT,
+                     font=(FONT, 9)).grid(row=r, column=0, sticky="w", pady=5)
+
+        label(0, "Potion")
+        self.potion_var = tk.StringVar(value=CUSTOM)
+        pf = tk.Frame(card, bg=PANEL)
+        pf.grid(row=0, column=1, sticky="e")
+        self.potion_icon_lbl = tk.Label(pf, bg=PANEL, image=self.potion_icons[CUSTOM])
+        self.potion_icon_lbl.pack(side="left", padx=(0, 6))
+        opt = tk.OptionMenu(pf, self.potion_var, CUSTOM, *POTIONS.keys(),
+                            command=self.on_potion)
+        opt.config(bg=BTN, fg=TEXT, activebackground=BTN_HOVER,
+                   activeforeground=YELLOW, relief="raised", bd=2,
+                   highlightthickness=0, font=(FONT, 8, "bold"),
+                   width=27, anchor="w", cursor="hand2")
+        menu = opt["menu"]
+        menu.config(bg=PANEL, fg=TEXT, activebackground=BTN,
+                    activeforeground=YELLOW, disabledforeground=PANEL,
+                    font=(FONT, 8), bd=0, relief="flat",
+                    activeborderwidth=0)
+        for i, lab in enumerate([CUSTOM] + list(POTIONS)):  # icon in every menu row
+            menu.entryconfigure(i, image=self.potion_icons[lab], compound="left",
+                                columnbreak=1 if i == 12 else 0)  # two columns
+        menu.add_command(label="", image=self.potion_icons[CUSTOM],
+                         compound="left", state="disabled", background=PANEL,
+                         foreground=PANEL, activebackground=PANEL,
+                         activeforeground=PANEL)
+        opt.pack(side="left")
+        self.potion_var.trace_add("write", self.update_potion_icon)
+        label(1, "Signal every")
+        interval = tk.Frame(card, bg=PANEL)
+        interval.grid(row=1, column=1, sticky="e")
+        make_spin(interval, self.interval_var, 0, 999, 1).pack(side="left")
+        tk.Label(interval, text="min", bg=PANEL, fg=TEXT,
+                 font=(FONT, 8)).pack(side="left", padx=(3, 8))
+        make_spin(interval, self.interval_seconds_var, 0, 59, 1).pack(side="left")
+        tk.Label(interval, text="sec", bg=PANEL, fg=TEXT,
+                 font=(FONT, 8)).pack(side="left", padx=(3, 0))
+        label(2, "End after (signals)")
+        limit = tk.Frame(card, bg=PANEL)
+        limit.grid(row=2, column=1, sticky="e")
+        make_spin(limit, self.signal_limit_var, 0, 999, 1).pack(side="left")
+        tk.Label(limit, text="0 = unlimited", bg=PANEL, fg=MUTED,
+                 font=(FONT, 8)).pack(side="left", padx=(6, 0))
+        label(3, "Sound")
+        sound_opt = tk.OptionMenu(card, self.sound_var, *SOUND_PRESETS)
+        sound_opt.config(bg=BTN, fg=TEXT, activebackground=BTN_HOVER,
+                         activeforeground=YELLOW, relief="raised", bd=2,
+                         highlightthickness=0, font=(FONT, 9, "bold"),
+                         width=18, anchor="w", cursor="hand2")
+        sound_opt["menu"].config(bg=PANEL, fg=TEXT, activebackground=BTN,
+                                 activeforeground=YELLOW, font=(FONT, 9), bd=1)
+        sound_opt.grid(row=3, column=1, sticky="e")
+        label(4, "Volume")
+        vol = tk.Frame(card, bg=PANEL)
+        vol.grid(row=4, column=1, sticky="e")
+        VolumeSlider(vol, self.volume_var, width=140,
+                     command=lambda v: self.vol_lbl.config(text=f"{v}%")).pack(side="left")
+        self.vol_lbl = tk.Label(vol, text="70%", width=5, bg=PANEL, fg=YELLOW,
+                                font=(FONT, 9, "bold"))
+        self.vol_lbl.pack(side="left")
+
+        # --- big clock with shadow
+        clock_panel = inset(outer, bg=PANEL)
+        clock_panel.pack(fill="x", pady=(10, 0))
+        self.clock = tk.Canvas(clock_panel, width=self.BAR_W + 12, height=92,
+                               bg=PANEL, highlightthickness=0)
+        self.clock.pack()
+        self.time_shadow = self.clock.create_text(
+            self.BAR_W // 2 + 8, 38, text="--:--:--", fill=SHADOW,
+            font=(FONT, 30, "bold"))
+        self.time_txt = self.clock.create_text(
+            self.BAR_W // 2 + 6, 36, text="--:--:--", fill=YELLOW,
+            font=(FONT, 30, "bold"))
+        self.sub_txt = self.clock.create_text(
+            self.BAR_W // 2 + 6, 74, text="until next signal", fill=MUTED,
+            font=(FONT, 8))
+
+        # --- "health" bar: time until the signal
+        row1 = tk.Frame(outer, bg=BG)
+        row1.pack(fill="x", pady=(12, 2))
+        tk.Label(row1, text="Next signal", bg=BG, fg=TEXT,
+                 font=(FONT, 8, "bold")).pack(side="left")
+        self.count_lbl = tk.Label(row1, text="Signals played: 0", bg=BG, fg=MUTED,
+                                  font=(FONT, 8))
+        self.count_lbl.pack(side="right")
+        self.hp, self.hp_fill = self._make_bar(outer)
+
+        # --- time since Start
+        self.elapsed_lbl = tk.Label(outer, text="Running --:--:--", bg=BG,
+                                    fg=MUTED, font=(FONT, 8))
+        self.elapsed_lbl.pack(pady=(8, 0))
+
+        # --- buttons
+        btns = tk.Frame(outer, bg=BG)
+        btns.pack(fill="x", pady=(10, 0))
+        btns.columnconfigure(0, weight=1)
+        btns.columnconfigure(1, weight=1)
+        self.start_btn = BevelButton(btns, "Start", self.toggle, fg=GREEN_TXT)
+        self.start_btn.grid(row=0, column=0, sticky="ew", padx=(0, 5))
+        BevelButton(btns, "Test sound",
+                    lambda: play_sound(1, self.volume_var.get(),
+                                       self.sound_var.get())
+                    ).grid(row=0, column=1, sticky="ew", padx=(5, 0))
+
+        self.reset_display()
+        root.after(100, self.set_taskbar_icon)
+        root.bind("<Destroy>", self.release_taskbar_icon, add="+")
+
+    # ------------------------------------------------------- potions ------
+    def on_potion(self, name):
+        """Picking a potion sets the signal interval to its duration."""
+        minutes = POTIONS.get(name)
+        if minutes is None:  # "Custom (manual)": leave the field alone
+            return
+        self._setting = True
+        try:
+            self.interval_var.set(fmt_minutes(minutes))
+            self.interval_seconds_var.set("0")
+        finally:
+            self._setting = False
+
+    def load_potion_icons(self):
+        """Icons from the icon folder if found, else generic flasks."""
+        base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+        files = find_icon_files(base)
+        icons = {CUSTOM: tk.PhotoImage(width=ICON_SIZE, height=ICON_SIZE)}  # blank
+        missing = []
+        for label, name in LABEL_TO_NAME.items():
+            img = None
+            path = match_icon(name, files)
+            if path:
+                try:
+                    img = tk.PhotoImage(file=path)
+                    factor = -(-max(img.width(), img.height()) // ICON_SIZE)
+                    if factor > 1:
+                        img = img.subsample(factor, factor)
+                except Exception:
+                    img = None
+            if img is None:
+                missing.append(name)
+                img = make_flask(*flask_colors(name)).zoom(2)
+            icons[label] = img
+        if missing:
+            try:  # visible only when started from a terminal
+                print("No icon file found for:", ", ".join(missing))
+            except Exception:
+                pass
+        return icons
+
+    def update_potion_icon(self, *_):
+        img = self.potion_icons.get(self.potion_var.get())
+        if img is not None:
+            self.potion_icon_lbl.configure(image=img)
+
+    def on_manual_edit(self, *_):
+        """Typing your own interval switches the dropdown back to Custom."""
+        if not self._setting and self.potion_var.get() != CUSTOM:
+            self.potion_var.set(CUSTOM)
+
+    def _make_bar(self, parent):
+        frame = tk.Frame(parent, bg=BAR_BG, bd=2, relief="sunken")
+        frame.pack()
+        canvas = tk.Canvas(frame, width=self.BAR_W, height=16, bg=BAR_BG,
+                           highlightthickness=0)
+        canvas.pack()
+        fill = canvas.create_rectangle(0, 0, 0, 16, fill="#00bc00", outline="")
+        return canvas, fill
+
+    # ------------------------------------------------------------ icon -----
+    def set_icon(self):
+        """Sets the window icon from the PNG file next to the script."""
+        base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+        path = os.path.join(base, "images", "rest images", "Tibia icon.png")
+        if not os.path.exists(path):
+            found = glob.glob(os.path.join(base, "*[Tt]ibia*.png"))
+            path = found[0] if found else None
+        if not path:
+            return
+        try:
+            self.icon_img = tk.PhotoImage(file=path)  # keep a reference
+            self.root.iconphoto(True, self.icon_img)
+            factor = max(1, self.icon_img.width() // 40)
+            self.logo = self.icon_img.subsample(factor, factor)  # small version for the header
+        except Exception:
+            pass
+
+    def set_taskbar_icon(self):
+        """Uses the hourglass for the taskbar and keeps the man as the window icon."""
+        if not sys.platform.startswith("win"):
+            return
+        base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+        path = os.path.join(base, "images", "rest images", "Tibia Timer icon.ico")
+        if not os.path.exists(path):
+            return
+
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        user32.LoadImageW.argtypes = [
+            ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_uint,
+            ctypes.c_int, ctypes.c_int, ctypes.c_uint,
+        ]
+        user32.LoadImageW.restype = ctypes.c_void_p
+        icon = user32.LoadImageW(None, path, 1, 16, 16, 0x10)
+        if not icon:
+            raise ctypes.WinError(ctypes.get_last_error())
+        large_icon = user32.LoadImageW(None, path, 1, 32, 32, 0x10)
+        if not large_icon:
+            user32.DestroyIcon.argtypes = [ctypes.c_void_p]
+            user32.DestroyIcon(icon)
+            raise ctypes.WinError(ctypes.get_last_error())
+
+        user32.GetAncestor.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+        user32.GetAncestor.restype = ctypes.c_void_p
+        hwnd = user32.GetAncestor(self.root.winfo_id(), 2)
+        if not hwnd:
+            user32.DestroyIcon.argtypes = [ctypes.c_void_p]
+            user32.DestroyIcon(icon)
+            user32.DestroyIcon(large_icon)
+            raise ctypes.WinError(ctypes.get_last_error())
+        user32.SendMessageW.argtypes = [
+            ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_void_p,
+        ]
+        user32.SendMessageW.restype = ctypes.c_void_p
+        user32.SendMessageW(hwnd, 0x0080, 0, large_icon)
+        user32.SendMessageW(hwnd, 0x0080, 2, icon)
+        self.taskbar_icon_handle = [icon, large_icon]
+        self.user32 = user32
+
+    def release_taskbar_icon(self, event):
+        if event.widget is self.root and getattr(self, "taskbar_icon_handle", None):
+            self.user32.DestroyIcon.argtypes = [ctypes.c_void_p]
+            for icon in self.taskbar_icon_handle:
+                self.user32.DestroyIcon(icon)
+            self.taskbar_icon_handle = []
+
+    # ------------------------------------------------------- drawing -------
+    def set_time_text(self, text, color=YELLOW):
+        self.clock.itemconfigure(self.time_txt, text=text, fill=color)
+        self.clock.itemconfigure(self.time_shadow, text=text)
+
+    def set_bar(self, canvas, item, fraction, color):
+        w = self.BAR_W * max(0.0, min(1.0, fraction))
+        canvas.coords(item, 0, 0, w, 16)
+        canvas.itemconfigure(item, fill=color)
+
+    def reset_display(self):
+        self.set_time_text("--:--:--")
+        self.clock.itemconfigure(self.sub_txt, text="until next signal")
+        self.set_bar(self.hp, self.hp_fill, 0, "#00bc00")
+        self.elapsed_lbl.config(text="Running --:--:--")
+        self.count_lbl.config(text="Signals played: 0")
+
+    # ------------------------------------------------------- controls ------
+    def toggle(self):
+        if self.running:
+            self.stop()
+        else:
+            self.start()
+
+    def start(self):
+        try:
+            interval_min = float(self.interval_var.get().replace(",", "."))
+            interval_seconds = int(self.interval_seconds_var.get())
+            signal_limit = int(self.signal_limit_var.get())
+        except ValueError:
+            messagebox.showerror(
+                "Error", "Please enter valid minutes, seconds, and signal limit.")
+            return
+        if (interval_min < 0 or not 0 <= interval_seconds <= 59
+                or signal_limit < 0):
+            messagebox.showerror(
+                "Error", "Minutes and signal limit must be non-negative; seconds must be between 0 and 59.")
+            return
+        interval_total = interval_min * 60 + interval_seconds
+        if interval_total <= 0:
+            messagebox.showerror("Error", "The interval must be greater than zero.")
+            return
+
+        self.interval_s = interval_total
+        self.signal_limit = signal_limit
+        self.fired = 0
+        self.start_time = time.monotonic()
+        self.running = True
+        self.start_btn.restyle("Stop", RED_TXT)
+        self.set_time_text("--:--:--")
+        self.clock.itemconfigure(self.sub_txt, text="until next signal")
+        self.tick()
+
+    def stop(self):
+        self.running = False
+        self.start_btn.restyle("Start", GREEN_TXT)
+        self.reset_display()
+
+    def finish(self):
+        self.running = False
+        self.start_btn.restyle("Start", GREEN_TXT)
+        self.set_time_text("00:00:00")
+        self.clock.itemconfigure(self.sub_txt, text="Timer complete")
+        self.set_bar(self.hp, self.hp_fill, 0, "#00bc00")
+        self.elapsed_lbl.config(text=f"Finished after {fmt(time.monotonic() - self.start_time)}")
+        self.count_lbl.config(text=f"Signals played: {self.fired}")
+
+    def tick(self):
+        if not self.running:
+            return
+        elapsed = time.monotonic() - self.start_time
+
+        # the signal is due; if the PC slept, skip the missed ones, play once
+        if elapsed >= (self.fired + 1) * self.interval_s - 1e-6:
+            self.fired = max(self.fired + 1,
+                             int((elapsed + 1e-6) // self.interval_s))
+            reached_limit = self.signal_limit > 0 and self.fired >= self.signal_limit
+            play_sound(3, self.volume_var.get(), self.sound_var.get(),
+                       finish=reached_limit)
+            if reached_limit:
+                self.finish()
+                return
+
+        left = (self.fired + 1) * self.interval_s - elapsed
+        frac = max(0.0, min(1.0, left / self.interval_s))
+        self.set_time_text(fmt(left))
+        self.set_bar(self.hp, self.hp_fill, frac, hp_color(frac))
+        self.elapsed_lbl.config(text=f"Running {fmt(elapsed)}")
+        self.count_lbl.config(text=f"Signals played: {self.fired}")
+        self.root.after(200, self.tick)
+
+
+if __name__ == "__main__":
+    if sys.platform.startswith("win"):
+        shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+        set_app_id = shell32.SetCurrentProcessExplicitAppUserModelID
+        set_app_id.argtypes = [ctypes.c_wchar_p]
+        set_app_id.restype = ctypes.c_long
+        result = set_app_id("TibiaTimer.Desktop.Application")
+        if result != 0:
+            raise OSError(f"Could not set Windows app ID (HRESULT {result:#x}).")
+    root = tk.Tk()
+    TimerApp(root)
+    root.mainloop()
