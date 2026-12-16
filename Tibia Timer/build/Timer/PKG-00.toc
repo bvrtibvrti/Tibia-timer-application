@@ -119,6 +119,66 @@
   ('zlib1.dll',
    'D:\\Users\\bartl\\AppData\\Local\\Programs\\Python\\Python315\\DLLs\\zlib1.dll',
    'BINARY'),
+  ('images\\amulets\\Collar_of_Blue_Plasma.gif',
+   'C:\\Users\\bartl\\Desktop\\Apki\\Tibia '
+   'Timer\\images\\amulets\\Collar_of_Blue_Plasma.gif',
+   'DATA'),
+  ('images\\amulets\\Collar_of_Green_Plasma.gif',
+   'C:\\Users\\bartl\\Desktop\\Apki\\Tibia '
+   'Timer\\images\\amulets\\Collar_of_Green_Plasma.gif',
+   'DATA'),
+  ('images\\amulets\\Collar_of_Orange_Plasma.gif',
+   'C:\\Users\\bartl\\Desktop\\Apki\\Tibia '
+   'Timer\\images\\amulets\\Collar_of_Orange_Plasma.gif',
+   'DATA'),
+  ('images\\amulets\\Collar_of_Red_Plasma.gif',
+   'C:\\Users\\bartl\\Desktop\\Apki\\Tibia '
+   'Timer\\images\\amulets\\Collar_of_Red_Plasma.gif',
+   'DATA'),
+  ('images\\amulets\\Enchanted_Flamingo_Amulet_of_Destruction.gif',
+   'C:\\Users\\bartl\\Desktop\\Apki\\Tibia '
+   'Timer\\images\\amulets\\Enchanted_Flamingo_Amulet_of_Destruction.gif',
+   'DATA'),
+  ('images\\amulets\\Enchanted_Flamingo_Amulet_of_Nature.gif',
+   'C:\\Users\\bartl\\Desktop\\Apki\\Tibia '
+   'Timer\\images\\amulets\\Enchanted_Flamingo_Amulet_of_Nature.gif',
+   'DATA'),
+  ('images\\amulets\\Enchanted_Flamingo_Amulet_of_Precision.gif',
+   'C:\\Users\\bartl\\Desktop\\Apki\\Tibia '
+   'Timer\\images\\amulets\\Enchanted_Flamingo_Amulet_of_Precision.gif',
+   'DATA'),
+  ('images\\amulets\\Enchanted_Flamingo_Amulet_of_Valor.gif',
+   'C:\\Users\\bartl\\Desktop\\Apki\\Tibia '
+   'Timer\\images\\amulets\\Enchanted_Flamingo_Amulet_of_Valor.gif',
+   'DATA'),
+  ('images\\amulets\\Enchanted_Merudri_Brooch.gif',
+   'C:\\Users\\bartl\\Desktop\\Apki\\Tibia '
+   'Timer\\images\\amulets\\Enchanted_Merudri_Brooch.gif',
+   'DATA'),
+  ('images\\amulets\\Enchanted_Pendulet.gif',
+   'C:\\Users\\bartl\\Desktop\\Apki\\Tibia '
+   'Timer\\images\\amulets\\Enchanted_Pendulet.gif',
+   'DATA'),
+  ('images\\amulets\\Enchanted_Sleep_Shawl.gif',
+   'C:\\Users\\bartl\\Desktop\\Apki\\Tibia '
+   'Timer\\images\\amulets\\Enchanted_Sleep_Shawl.gif',
+   'DATA'),
+  ('images\\amulets\\Enchanted_Swan_Amulet_of_Balance.gif',
+   'C:\\Users\\bartl\\Desktop\\Apki\\Tibia '
+   'Timer\\images\\amulets\\Enchanted_Swan_Amulet_of_Balance.gif',
+   'DATA'),
+  ('images\\amulets\\Enchanted_Theurgic_Amulet.gif',
+   'C:\\Users\\bartl\\Desktop\\Apki\\Tibia '
+   'Timer\\images\\amulets\\Enchanted_Theurgic_Amulet.gif',
+   'DATA'),
+  ('images\\amulets\\Enchanted_Turtle_Amulet.gif',
+   'C:\\Users\\bartl\\Desktop\\Apki\\Tibia '
+   'Timer\\images\\amulets\\Enchanted_Turtle_Amulet.gif',
+   'DATA'),
+  ('images\\amulets\\Enchanted_Werewolf_Amulet.gif',
+   'C:\\Users\\bartl\\Desktop\\Apki\\Tibia '
+   'Timer\\images\\amulets\\Enchanted_Werewolf_Amulet.gif',
+   'DATA'),
   ('images\\potion icons\\berserk_potion.gif',
    'C:\\Users\\bartl\\Desktop\\Apki\\Tibia Timer\\images\\potion '
    'icons\\berserk_potion.gif',
@@ -218,6 +278,98 @@
   ('images\\rest images\\Tibia icon.png',
    'C:\\Users\\bartl\\Desktop\\Apki\\Tibia Timer\\images\\rest images\\Tibia '
    'icon.png',
+   'DATA'),
+  ('images\\rings\\Axe_Ring.gif',
+   'C:\\Users\\bartl\\Desktop\\Apki\\Tibia Timer\\images\\rings\\Axe_Ring.gif',
+   'DATA'),
+  ('images\\rings\\Charged_Alicorn_Ring.gif',
+   'C:\\Users\\bartl\\Desktop\\Apki\\Tibia '
+   'Timer\\images\\rings\\Charged_Alicorn_Ring.gif',
+   'DATA'),
+  ('images\\rings\\Charged_Arboreal_Ring.gif',
+   'C:\\Users\\bartl\\Desktop\\Apki\\Tibia '
+   'Timer\\images\\rings\\Charged_Arboreal_Ring.gif',
+   'DATA'),
+  ('images\\rings\\Charged_Arcanomancer_Sigil.gif',
+   'C:\\Users\\bartl\\Desktop\\Apki\\Tibia '
+   'Timer\\images\\rings\\Charged_Arcanomancer_Sigil.gif',
+   'DATA'),
+  ('images\\rings\\Charged_Ethereal_Ring.gif',
+   'C:\\Users\\bartl\\Desktop\\Apki\\Tibia '
+   'Timer\\images\\rings\\Charged_Ethereal_Ring.gif',
+   'DATA'),
+  ('images\\rings\\Charged_Spiritthorn_Ring.gif',
+   'C:\\Users\\bartl\\Desktop\\Apki\\Tibia '
+   'Timer\\images\\rings\\Charged_Spiritthorn_Ring.gif',
+   'DATA'),
+  ('images\\rings\\Club_Ring.gif',
+   'C:\\Users\\bartl\\Desktop\\Apki\\Tibia Timer\\images\\rings\\Club_Ring.gif',
+   'DATA'),
+  ('images\\rings\\Death_Ring.gif',
+   'C:\\Users\\bartl\\Desktop\\Apki\\Tibia '
+   'Timer\\images\\rings\\Death_Ring.gif',
+   'DATA'),
+  ('images\\rings\\Dwarven_Ring.gif',
+   'C:\\Users\\bartl\\Desktop\\Apki\\Tibia '
+   'Timer\\images\\rings\\Dwarven_Ring.gif',
+   'DATA'),
+  ('images\\rings\\Enchanted_Blister_Ring.gif',
+   'C:\\Users\\bartl\\Desktop\\Apki\\Tibia '
+   'Timer\\images\\rings\\Enchanted_Blister_Ring.gif',
+   'DATA'),
+  ('images\\rings\\Energy_Ring.gif',
+   'C:\\Users\\bartl\\Desktop\\Apki\\Tibia '
+   'Timer\\images\\rings\\Energy_Ring.gif',
+   'DATA'),
+  ('images\\rings\\Life_Ring.gif',
+   'C:\\Users\\bartl\\Desktop\\Apki\\Tibia Timer\\images\\rings\\Life_Ring.gif',
+   'DATA'),
+  ('images\\rings\\Power_Ring.gif',
+   'C:\\Users\\bartl\\Desktop\\Apki\\Tibia '
+   'Timer\\images\\rings\\Power_Ring.gif',
+   'DATA'),
+  ('images\\rings\\Prismatic_Ring.gif',
+   'C:\\Users\\bartl\\Desktop\\Apki\\Tibia '
+   'Timer\\images\\rings\\Prismatic_Ring.gif',
+   'DATA'),
+  ('images\\rings\\Ring_of_Blue_Plasma.gif',
+   'C:\\Users\\bartl\\Desktop\\Apki\\Tibia '
+   'Timer\\images\\rings\\Ring_of_Blue_Plasma.gif',
+   'DATA'),
+  ('images\\rings\\Ring_of_Green_Plasma.gif',
+   'C:\\Users\\bartl\\Desktop\\Apki\\Tibia '
+   'Timer\\images\\rings\\Ring_of_Green_Plasma.gif',
+   'DATA'),
+  ('images\\rings\\Ring_of_Healing.gif',
+   'C:\\Users\\bartl\\Desktop\\Apki\\Tibia '
+   'Timer\\images\\rings\\Ring_of_Healing.gif',
+   'DATA'),
+  ('images\\rings\\Ring_of_Orange_Plasma.gif',
+   'C:\\Users\\bartl\\Desktop\\Apki\\Tibia '
+   'Timer\\images\\rings\\Ring_of_Orange_Plasma.gif',
+   'DATA'),
+  ('images\\rings\\Ring_of_Red_Plasma.gif',
+   'C:\\Users\\bartl\\Desktop\\Apki\\Tibia '
+   'Timer\\images\\rings\\Ring_of_Red_Plasma.gif',
+   'DATA'),
+  ('images\\rings\\Ring_of_Souls.gif',
+   'C:\\Users\\bartl\\Desktop\\Apki\\Tibia '
+   'Timer\\images\\rings\\Ring_of_Souls.gif',
+   'DATA'),
+  ('images\\rings\\Shapeshifter_Ring.gif',
+   'C:\\Users\\bartl\\Desktop\\Apki\\Tibia '
+   'Timer\\images\\rings\\Shapeshifter_Ring.gif',
+   'DATA'),
+  ('images\\rings\\Stealth_Ring.gif',
+   'C:\\Users\\bartl\\Desktop\\Apki\\Tibia '
+   'Timer\\images\\rings\\Stealth_Ring.gif',
+   'DATA'),
+  ('images\\rings\\Sword_Ring.gif',
+   'C:\\Users\\bartl\\Desktop\\Apki\\Tibia '
+   'Timer\\images\\rings\\Sword_Ring.gif',
+   'DATA'),
+  ('images\\rings\\Time_Ring.gif',
+   'C:\\Users\\bartl\\Desktop\\Apki\\Tibia Timer\\images\\rings\\Time_Ring.gif',
    'DATA'),
   ('base_library.zip',
    'C:\\Users\\bartl\\Desktop\\Apki\\Tibia '
