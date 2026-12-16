@@ -2,6 +2,11 @@
 
 A simple Tibia-inspired timer that plays an alarm at selected intervals. Use it to track potion durations and other timed intervals.
 
+## Release history
+
+- **Application created:** 2026-12-16 (first `Timer.pyw` commit in the repository history).
+- **First release:** v1.0.0 — 2026-12-17.
+
 ## Running the app
 
 Run `dist/Tibia Timer.exe`. Python does not need to be installed.
