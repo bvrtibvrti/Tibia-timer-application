@@ -4,7 +4,7 @@ A simple Tibia-inspired timer that plays an alarm at selected intervals. Use it 
 
 ## Release history
 
-- **v1.3.3 — Help and End after:** Added a `How to use` tile in the upper-right corner with short timer instructions. Replaced the `0=unlimited` hint with a dynamic countdown explanation such as `1 = 10 min  •  0 = unlimited`.
+- **v1.3.3 — Help and End after:** Added a `How to use` tile in the upper-right corner with short timer instructions. Replaced the `0=unlimited` hint with a dynamic countdown explanation such as `1 = 10 min  •  0 = unlimited`. The welcome popup explains that the app is not a bot and is not directly connected to the game client.
 - **v1.3.2 — Welcome popup:** Added an English welcome popup shown on startup, with an email address that copies to the clipboard when clicked and a `Do not show this again` checkbox. The application and welcome popup open in the center of the screen.
 - **v1.3.1 — Sound selection refinement:** Removed Andy and the no-op `Choose your sound` entry from sound dropdowns. The placeholder remains visible when no sound is selected. `Reset all presets` clears the saved sound choices.
 - **v1.3.0 — UI and preferences:** Added the Tibia-inspired pixel style and five selectable alert tones. The application uses the fixed Small size. Expanded Reset all presets to clear all timer states and remove Imbuing rows.

@@ -39,6 +39,7 @@ RED_TXT = "#e05b4f"
 GREEN_TXT = "#73c94a"
 
 FONT = "Courier New"
+APP_VERSION = "v1.3.3"
 APP_SIZE_SCALES = {
     "Small": 0.75,
 }
@@ -862,6 +863,16 @@ class TimerApp:
         self._build_ring_timer(right_column)
         self._build_imbuing_timer(right_column)
         self._build_volume_section(outer)
+        footer = tk.Frame(outer, bg=BG)
+        footer.pack(fill="x", pady=(6, 0))
+        tk.Label(
+            footer, text="Powered by Macduff © 2026",
+            bg=BG, fg=MUTED, font=(FONT, 8),
+        ).pack(side="left")
+        tk.Label(
+            footer, text=f"Version {APP_VERSION}",
+            bg=BG, fg=MUTED, font=(FONT, 8),
+        ).pack(side="right")
         self.timer_cards = (
             self.potion_card, self.amulet_card,
             self.ring_card, self.imbuing_card)
@@ -974,6 +985,15 @@ class TimerApp:
         tk.Label(
             frame, text="I hope it will be useful for you!",
             bg=PANEL, fg=TEXT, font=(FONT, 10),
+            justify="center", wraplength=round(420 * self.ui_scale),
+        ).pack(pady=(0, round(10 * self.ui_scale)))
+        tk.Label(
+            frame,
+            text=("Important: this application is not a bot and is not "
+                  "directly connected to the game client. It does not perform "
+                  "any actions in Tibia, so you do not need to worry about "
+                  "being banned."),
+            bg=PANEL, fg=YELLOW, font=(FONT, 9, "bold"),
             justify="center", wraplength=round(420 * self.ui_scale),
         ).pack(pady=(0, round(10 * self.ui_scale)))
         tk.Label(
@@ -1854,10 +1874,6 @@ class TimerApp:
         self.vol_lbl.pack(side="left")
         BevelButton(
             card, "Reset all presets", self.reset_all_presets, fg=RED_TXT
-        ).pack(fill="x", pady=(5, 0))
-        tk.Label(
-            card, text="Powered by Macduff © 2026",
-            bg=PANEL, fg=MUTED, font=(FONT, 8),
         ).pack(fill="x", pady=(5, 0))
 
     def on_ring_selected(self, label):
