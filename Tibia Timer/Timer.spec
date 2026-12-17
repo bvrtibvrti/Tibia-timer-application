@@ -13,6 +13,7 @@ a = Analysis(
         ('images/rings', 'images/rings'),
         ('images/imbuing', 'images/imbuing'),
         ('images/potion icons', 'images/potion icons'),
+        ('sounds/voice', 'sounds/voice'),
     ],
     hiddenimports=[],
     hookspath=[],
