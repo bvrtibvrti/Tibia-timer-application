@@ -4,8 +4,10 @@ A simple Tibia-inspired timer that plays an alarm at selected intervals. Use it 
 
 ## Release history
 
+- **v1.3.3 — Help and End after:** Added a `How to use` tile in the upper-right corner with short timer instructions. Replaced the `0=unlimited` hint with a dynamic countdown explanation such as `1 = 10 min  •  0 = unlimited`.
+- **v1.3.2 — Welcome popup:** Added an English welcome popup shown on startup, with an email address that copies to the clipboard when clicked and a `Do not show this again` checkbox. The application and welcome popup open in the center of the screen.
 - **v1.3.1 — Sound selection refinement:** Removed Andy and the no-op `Choose your sound` entry from sound dropdowns. The placeholder remains visible when no sound is selected. `Reset all presets` clears the saved sound choices.
-- **v1.3.0 — UI and preferences:** Added the Tibia-inspired pixel style, five selectable alert tones, Small/Medium/High sizing (Small by default), and saved sound and size preferences. Expanded Reset all presets to clear all timer states and remove Imbuing rows.
+- **v1.3.0 — UI and preferences:** Added the Tibia-inspired pixel style and five selectable alert tones. The application uses the fixed Small size. Expanded Reset all presets to clear all timer states and remove Imbuing rows.
 - **v1.2.0 — Multiple Imbuing timers:** Added independent Imbuing countdowns, Add/Remove controls, Start all timers, and the empty initial state.
 - **v1.1.0 — Timer and voice improvements:** Added automatic voice completion messages and warnings, plus improved remaining-time editing and End after behavior.
 - **v1.0.0 — Initial release:** Introduced the Potion, Amulet, Ring, and Imbuing timers.
@@ -27,7 +29,7 @@ Run `dist/Tibia Timer.exe`. Python does not need to be installed.
 
 When no sound is selected, the sound control displays `Choose your sound`; it is not an item in the dropdown. Selected sounds for Potion, Amulet, Ring, and Imbuing are saved automatically and restored the next time the app opens. `Reset all presets` also clears all four sound choices.
 
-Use the `Size` tile in the upper-right corner to switch between `Small` (75%), `Medium` (85%), and `High` (95%). `Small` is the initial default, and the size choice is remembered.
+The application uses a fixed `Small` size (75% scaling); there is no size-selection tile.
 
 Applying a zero Potion interval while idle displays `00:00:00` and `Ready`. Applying zero while the timer is running ends it and plays Andy's completion message.
 
@@ -41,19 +43,19 @@ For Amulet and Ring timers, the selected sound plays only between repeated inter
 
 ## Amulet timer
 
-Use the separate `Amulet Timer` section to track an amulet duration while the potion timer runs independently. Select an amulet from `Choose your amulet` to load its listed duration, or enter a custom remaining time in hours, minutes, and seconds. Click `Start amulet timer` to begin; use `Apply time` to adjust the remaining time, including while the timer is running. The amulet has its own sound selection and shares the global alert volume.
+Use the separate `Amulet Timer` section to track an amulet duration while the potion timer runs independently. Select an amulet from `Choose your amulet` to load its listed duration, or enter a custom remaining time in hours, minutes, and seconds. Click `Start amulet timer` to begin; editing the remaining time updates the running timer automatically. The amulet has its own sound selection and shares the global alert volume.
 
 ## Ring timer
 
-Use the separate `Ring Timer` section to track a ring duration independently. Select a ring from `Choose your ring` to load its listed duration, or enter a custom remaining time in hours, minutes, and seconds. Click `Start ring timer` to begin; use `Apply time` to adjust the remaining time, including while the timer is running. Rings have their own sound selection and share the global alert volume. Preset durations are based on the [TibiaWiki Rings page](https://tibia.fandom.com/wiki/Rings).
+Use the separate `Ring Timer` section to track a ring duration independently. Select a ring from `Choose your ring` to load its listed duration, or enter a custom remaining time in hours, minutes, and seconds. Click `Start ring timer` to begin; editing the remaining time updates the running timer automatically. Rings have their own sound selection and share the global alert volume. Preset durations are based on the [TibiaWiki Rings page](https://tibia.fandom.com/wiki/Rings).
 
 ## Imbuing timer
 
-Use the separate `Imbuing Timer` section to track multiple imbuements at once. It starts empty; click the centered `Add imbuement` button to add the first row. Each row has its own imbuement selection, remaining time, progress, and Start/Stop and Apply time controls. Select an imbuement to load its 20-hour duration, or enter a custom remaining time in hours, minutes, and seconds. Use `Add imbuement` to create more timers and `Remove` to delete a row; removing the last row returns to the empty view. `Start all timers` starts every stopped row with a non-zero time and leaves already running rows alone. All rows share one sound selection and the global alert volume. On expiry, Andy announces completion and the selected tone also plays when a tone is selected. Preset durations are based on the [TibiaWiki Imbuing page](https://tibia.fandom.com/wiki/Imbuing).
+Use the separate `Imbuing Timer` section to track multiple imbuements at once. It starts empty; click the centered `Add imbuement` button to add the first row. Each row has its own imbuement selection, remaining time, progress, and Start/Stop controls. Select an imbuement to load its 20-hour duration, or enter a custom remaining time in hours, minutes, and seconds. Editing an active countdown updates it automatically. Use `Add imbuement` to create more timers and `Remove` to delete a row; removing the last row returns to the empty view. `Start all timers` starts every stopped row with a non-zero time and leaves already running rows alone. All rows share one sound selection and the global alert volume. On expiry, Andy announces completion and the selected tone also plays when a tone is selected. Preset durations are based on the [TibiaWiki Imbuing page](https://tibia.fandom.com/wiki/Imbuing).
 
 Use `Reset all presets` in the Volume section to stop all timers, return their selections and times to their initial values, reset all sound choices to `Choose your sound`, and remove all Imbuing rows. The Imbuing section returns to its empty view.
 
-Editing a timer's remaining-time fields while idle immediately previews the clock and bar. Use `Apply time` to apply the edited duration to a running timer. Potion, amulet, ring, and imbuing timers have separate sound selections and share one volume setting in the bottom `Volume` section.
+Editing a timer's remaining-time fields while idle immediately previews the clock and bar. Editing a running timer updates its countdown automatically. Potion, amulet, ring, and imbuing timers have separate sound selections and share one volume setting in the bottom `Volume` section.
 
 ## Building the EXE
 

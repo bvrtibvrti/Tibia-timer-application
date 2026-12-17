@@ -41,8 +41,6 @@ GREEN_TXT = "#73c94a"
 FONT = "Courier New"
 APP_SIZE_SCALES = {
     "Small": 0.75,
-    "Medium": 0.85,
-    "High": 0.95,
 }
 
 
@@ -696,10 +694,8 @@ class TimerApp:
         root.configure(bg=BG)
         root.resizable(False, False)
         self.saved_settings = self._load_settings()
-        self.app_size_var = tk.StringVar(
-            value=self.saved_settings.get("app_size", "Small"))
         self.base_tk_scaling = float(root.tk.call("tk", "scaling"))
-        self._set_size_metrics(APP_SIZE_SCALES[self.app_size_var.get()])
+        self._set_size_metrics(APP_SIZE_SCALES["Small"])
         root.tk.call(
             "tk", "scaling", self.base_tk_scaling * self.ui_scale)
         self.logo = None
@@ -754,6 +750,8 @@ class TimerApp:
             value=self.saved_settings.get("ring", CHOOSE_SOUND))
         self.imbuing_sound_var = tk.StringVar(
             value=self.saved_settings.get("imbuing", CHOOSE_SOUND))
+        self.show_welcome_popup_var = tk.BooleanVar(
+            value=self.saved_settings.get("show_welcome_popup", True))
         self.potion_custom_edited = False
         self._setting = False  # True while a potion fills in the fields
 
@@ -786,25 +784,9 @@ class TimerApp:
         self.title_subtitle = self.title_canvas.create_text(
             round(self.ui_scale), round(37 * self.ui_scale),
             text=subtitle, anchor="w", fill=MUTED, font=(FONT, 8))
-
-        self.app_size_card = tk.Frame(
-            head, bg=PANEL, bd=2, relief="ridge", padx=6, pady=4)
-        self.app_size_card.pack(side="right", padx=8, pady=4)
-        tk.Label(
-            self.app_size_card, text="Size", bg=PANEL, fg=TEXT,
-            font=(FONT, 9)).pack(side="left", padx=(0, 5))
-        size_option = tk.OptionMenu(
-            self.app_size_card, self.app_size_var, *APP_SIZE_SCALES,
-            command=self.apply_app_size)
-        size_option.config(
-            bg=BTN, fg=TEXT, activebackground=BTN_HOVER,
-            activeforeground=YELLOW, relief="raised", bd=2,
-            highlightthickness=0, font=(FONT, 8, "bold"),
-            width=max(map(len, APP_SIZE_SCALES)), cursor="hand2")
-        size_option["menu"].config(
-            bg=PANEL, fg=TEXT, activebackground=BTN,
-            activeforeground=YELLOW, font=(FONT, 8), bd=1)
-        size_option.pack(side="left")
+        BevelButton(
+            head, "How to use", self._show_how_to_use, fg=YELLOW
+        ).pack(side="right", padx=(8, 4), pady=6)
 
         columns = tk.Frame(outer, bg=BG)
         columns.pack(fill="x", pady=(6, 0))
@@ -852,7 +834,7 @@ class TimerApp:
         self.potion_end_after_frame = self._build_time_fields(
             potion_card, "Signal every", self.interval_hours_var,
             self.interval_var, self.interval_seconds_var,
-            self.apply_potion_interval, self.signal_limit_var)
+            self.signal_limit_var)
         self._update_end_after_visibility(
             self.potion_end_after_frame, self.signal_limit_var, 0,
             hide_at_max=True)
@@ -894,7 +876,164 @@ class TimerApp:
                 self.sound_var, self.amulet_sound_var,
                 self.ring_sound_var, self.imbuing_sound_var):
             sound_var.trace_add("write", self._save_settings)
-        self.app_size_var.trace_add("write", self._save_settings)
+        root.after_idle(self._center_window)
+        root.after(100, self._center_window)
+        root.after(500, self._center_window)
+        root.after_idle(self._show_welcome_popup)
+
+    def _center_window(self):
+        self.root.update_idletasks()
+        screen_width = self.root.winfo_screenwidth()
+        screen_height = self.root.winfo_screenheight()
+        width = max(
+            self.root.winfo_width(),
+            self.root.winfo_reqwidth())
+        height = max(
+            self.root.winfo_height(),
+            self.root.winfo_reqheight())
+        x = max(0, (screen_width - width) // 2)
+        y = max(0, (screen_height - height) // 2)
+        self.root.geometry(f"{width}x{height}+{x}+{y}")
+
+    def _copy_email(self, mail_label):
+        email = "bartekmcdf@gmail.com"
+        self.root.clipboard_clear()
+        self.root.clipboard_append(email)
+        mail_label.config(text="Copied to clipboard")
+        self.root.after(1800, lambda: mail_label.config(text=email))
+
+    def _show_how_to_use(self):
+        popup = tk.Toplevel(self.root)
+        popup.title("How to use")
+        popup.configure(bg=BG)
+        popup.resizable(False, False)
+        popup.transient(self.root)
+        popup.grab_set()
+
+        frame = tk.Frame(
+            popup, bg=PANEL, bd=3, relief="ridge",
+            padx=round(16 * self.ui_scale),
+            pady=round(14 * self.ui_scale))
+        frame.pack(fill="both", expand=True)
+        tk.Label(
+            frame, text="How to use", bg=PANEL, fg=YELLOW,
+            font=(FONT, 12, "bold"),
+        ).pack(pady=(0, round(10 * self.ui_scale)))
+
+        instructions = (
+            "Potion: choose a potion or enter a custom interval, then start "
+            "the potion timer. End after controls how many intervals are run.\n\n"
+            "Amulet and Ring: choose a preset or enter remaining time, then "
+            "start the timer. Editing time while running adjusts the countdown "
+            "automatically.\n\n"
+            "Imbuing: add an imbuement, select its duration, and start it. "
+            "Use Add imbuement for several timers and Start all timers to start "
+            "all of them.\n\n"
+            "Reset all presets stops all timers, resets their values and sound "
+            "choices, and removes every Imbuing row."
+        )
+        tk.Label(
+            frame, text=instructions, bg=PANEL, fg=TEXT,
+            font=(FONT, 9), justify="left",
+            wraplength=round(440 * self.ui_scale),
+            anchor="w",
+        ).pack(fill="x", pady=(0, round(10 * self.ui_scale)))
+
+        BevelButton(frame, "Close", popup.destroy, fg=GREEN_TXT).pack(
+            fill="x", padx=round(130 * self.ui_scale))
+
+        popup.update_idletasks()
+        screen_width = popup.winfo_screenwidth()
+        screen_height = popup.winfo_screenheight()
+        x = max(0, (screen_width - popup.winfo_width()) // 2)
+        y = max(0, (screen_height - popup.winfo_height()) // 2)
+        popup.geometry(f"+{x}+{y}")
+
+    def _show_welcome_popup(self):
+        if not self.show_welcome_popup_var.get():
+            return
+
+        popup = tk.Toplevel(self.root)
+        popup.title("Welcome")
+        popup.configure(bg=BG)
+        popup.resizable(False, False)
+        popup.transient(self.root)
+        popup.grab_set()
+
+        frame = tk.Frame(
+            popup, bg=PANEL, bd=3, relief="ridge",
+            padx=round(16 * self.ui_scale),
+            pady=round(14 * self.ui_scale))
+        frame.pack(fill="both", expand=True)
+
+        tk.Label(
+            frame, text="Thank you for using Tibia Timer!",
+            bg=PANEL, fg=YELLOW, font=(FONT, 12, "bold"),
+            justify="center", wraplength=round(420 * self.ui_scale),
+        ).pack(pady=(0, round(10 * self.ui_scale)))
+        tk.Label(
+            frame, text="I hope it will be useful for you!",
+            bg=PANEL, fg=TEXT, font=(FONT, 10),
+            justify="center", wraplength=round(420 * self.ui_scale),
+        ).pack(pady=(0, round(10 * self.ui_scale)))
+        tk.Label(
+            frame,
+            text=("If you have suggestions, ideas for improvements, "
+                  "or encounter a problem, please contact me:"),
+            bg=PANEL, fg=TEXT, font=(FONT, 9),
+            justify="center", wraplength=round(420 * self.ui_scale),
+        ).pack(pady=(0, round(10 * self.ui_scale)))
+
+        contacts = tk.Frame(frame, bg=PANEL)
+        contacts.pack(pady=(0, round(10 * self.ui_scale)))
+        tk.Label(
+            contacts, text="In Tibia: ", bg=PANEL, fg=MUTED,
+            font=(FONT, 9), justify="left",
+        ).grid(row=0, column=0, sticky="w")
+        tk.Label(
+            contacts, text="Monsieur Macduff", bg=PANEL, fg=YELLOW,
+            font=(FONT, 9, "bold"), justify="left",
+        ).grid(row=0, column=1, sticky="w")
+        tk.Label(
+            contacts, text="Mail: ", bg=PANEL, fg=MUTED,
+            font=(FONT, 9), justify="left",
+        ).grid(row=1, column=0, sticky="w")
+        mail = tk.Label(
+            contacts, text="bartekmcdf@gmail.com", bg=PANEL, fg=YELLOW,
+            font=(FONT, 9, "underline"), justify="left", cursor="hand2")
+        mail.grid(row=1, column=1, sticky="w")
+        mail.bind(
+            "<Button-1>",
+            lambda _event: self._copy_email(mail))
+        tk.Label(
+            contacts, text="Discord: ", bg=PANEL, fg=MUTED,
+            font=(FONT, 9), justify="left",
+        ).grid(row=2, column=0, sticky="w")
+        tk.Label(
+            contacts, text="macduff_1992", bg=PANEL, fg=YELLOW,
+            font=(FONT, 9, "bold"), justify="left",
+        ).grid(row=2, column=1, sticky="w")
+
+        check = tk.Checkbutton(
+            frame, text="Do not show this again",
+            variable=self.show_welcome_popup_var,
+            onvalue=False, offvalue=True,
+            command=self._save_settings,
+            bg=PANEL, fg=TEXT,
+            selectcolor=INPUT_BG, activebackground=PANEL,
+            activeforeground=YELLOW, highlightthickness=0,
+            font=(FONT, 9))
+        check.pack(pady=(0, round(8 * self.ui_scale)))
+
+        BevelButton(frame, "OK", popup.destroy, fg=GREEN_TXT).pack(
+            fill="x", padx=round(80 * self.ui_scale))
+
+        popup.update_idletasks()
+        screen_width = popup.winfo_screenwidth()
+        screen_height = popup.winfo_screenheight()
+        x = max(0, (screen_width - popup.winfo_width()) // 2)
+        y = max(0, (screen_height - popup.winfo_height()) // 2)
+        popup.geometry(f"+{x}+{y}")
 
     def _set_size_metrics(self, scale):
         self.ui_scale = scale
@@ -905,47 +1044,6 @@ class TimerApp:
         self.imbuing_view_height = max(1, round(270 * scale))
         self.scrollbar_width = max(1, round(16 * scale))
         self.volume_slider_width = max(1, round(110 * scale))
-
-    def apply_app_size(self, size):
-        scale = APP_SIZE_SCALES.get(size)
-        if scale is None:
-            messagebox.showerror(
-                "Application size", "Choose Small, Medium, or High.",
-                parent=self.root)
-            return
-        old_bar_width = self.BAR_W
-        bar_states = []
-        for canvas, item in self._progress_bars():
-            coords = canvas.coords(item)
-            fraction = coords[2] / old_bar_width if old_bar_width else 0
-            color = canvas.itemcget(item, "fill")
-            bar_states.append((canvas, item, fraction, color))
-
-        self.root.tk.call(
-            "tk", "scaling", self.base_tk_scaling * scale)
-        self._set_size_metrics(scale)
-
-        subtitle_width = tkfont.Font(
-            root=self.root, family=FONT, size=8).measure(self.subtitle_text)
-        self.title_canvas.configure(
-            width=max(
-                self.title_canvas_min_width,
-                subtitle_width + round(4 * scale)),
-            height=self.title_canvas_height)
-        self.title_canvas.coords(
-            self.title_shadow, round(2 * scale), round(18 * scale))
-        self.title_canvas.coords(
-            self.title_text, 0, round(16 * scale))
-        self.title_canvas.coords(
-            self.title_subtitle, round(scale), round(37 * scale))
-        self.imbuing_canvas.configure(height=self.imbuing_view_height)
-        self.imbuing_scrollbar.configure(width=self.scrollbar_width)
-        self.volume_slider.set_scale(scale)
-
-        for canvas, item, fraction, color in bar_states:
-            canvas.configure(width=self.BAR_W, height=self.BAR_H)
-            self.set_bar(canvas, item, fraction, color)
-        self._equalize_timer_cards()
 
     def _progress_bars(self):
         bars = [
@@ -1033,11 +1131,11 @@ class TimerApp:
                 valid[timer] = CHOOSE_SOUND
             elif timer in saved:
                 invalid.append(timer)
-        size = saved.get("app_size", "Small")
-        if isinstance(size, str) and size in APP_SIZE_SCALES:
-            valid["app_size"] = size
-        elif "app_size" in saved:
-            invalid.append("application size")
+        show_welcome = saved.get("show_welcome_popup", True)
+        if isinstance(show_welcome, bool):
+            valid["show_welcome_popup"] = show_welcome
+        elif "show_welcome_popup" in saved:
+            invalid.append("welcome popup setting")
         if invalid:
             messagebox.showwarning(
                 "Application settings",
@@ -1053,7 +1151,7 @@ class TimerApp:
                 ("amulet", self.amulet_sound_var),
                 ("ring", self.ring_sound_var),
                 ("imbuing", self.imbuing_sound_var),
-                ("app_size", self.app_size_var),
+                ("show_welcome_popup", self.show_welcome_popup_var),
             )
         }
         directory = os.path.dirname(self._settings_path())
@@ -1114,7 +1212,7 @@ class TimerApp:
             self._check_voice_warnings(timer, remaining)
 
     def _build_time_fields(
-            self, card, label, hours, minutes, seconds, apply, limit_var=None):
+            self, card, label, hours, minutes, seconds, limit_var=None):
         remaining = tk.Frame(card, bg=PANEL)
         remaining.pack(fill="x", pady=(5, 0))
         heading = tk.Frame(remaining, bg=PANEL)
@@ -1129,8 +1227,11 @@ class TimerApp:
                      font=(FONT, 8)).pack(side="left", padx=(0, 4))
             make_spin(
                 limit_frame, limit_var, 0, 999, 1, width=4).pack(side="left")
-            tk.Label(limit_frame, text="0=unlimited", bg=PANEL, fg=MUTED,
-                     font=(FONT, 8)).pack(side="left", padx=(4, 0))
+            limit_hint = tk.Label(
+                limit_frame, text="0 = unlimited", bg=PANEL, fg=MUTED,
+                font=(FONT, 8))
+            limit_hint.pack(side="left", padx=(4, 0))
+            limit_frame.limit_hint = limit_hint
         controls = tk.Frame(remaining, bg=PANEL)
         controls.pack(fill="x")
         make_spin(controls, hours, 0, 9999, 1, width=5).pack(side="left")
@@ -1142,8 +1243,6 @@ class TimerApp:
         make_spin(controls, seconds, 0, 59, 1, width=5).pack(side="left")
         tk.Label(controls, text="sec", bg=PANEL, fg=TEXT,
                  font=(FONT, 8)).pack(side="left", padx=(3, 5))
-        BevelButton(controls, "Apply time", apply).pack(
-            side="left", padx=(5, 0), pady=1)
         return limit_frame
 
     def _update_end_after_visibility(
@@ -1154,6 +1253,10 @@ class TimerApp:
         should_show = 0 < duration <= END_AFTER_MAX_SECONDS
         if hide_at_max and duration == END_AFTER_MAX_SECONDS:
             should_show = False
+        limit_hint = getattr(frame, "limit_hint", None)
+        if limit_hint is not None and should_show:
+            interval = self._format_end_after_interval(duration)
+            limit_hint.config(text=f"1 = {interval}  •  0 = unlimited")
         is_visible = frame.winfo_manager() == "pack"
         if should_show and not is_visible:
             limit_var.set(str(default_limit))
@@ -1161,6 +1264,19 @@ class TimerApp:
         elif not should_show and is_visible:
             limit_var.set("1")
             frame.pack_forget()
+
+    def _format_end_after_interval(self, seconds):
+        seconds = int(seconds)
+        hours, remainder = divmod(seconds, 3600)
+        minutes, remaining_seconds = divmod(remainder, 60)
+        parts = []
+        if hours:
+            parts.append(f"{hours} h")
+        if minutes:
+            parts.append(f"{minutes} min")
+        if remaining_seconds:
+            parts.append(f"{remaining_seconds} sec")
+        return " ".join(parts) if parts else "0 sec"
 
     def _preview_timer_fields(
             self, running, duration, clock, status, bar, bar_fill,
@@ -1385,7 +1501,7 @@ class TimerApp:
         self.amulet_end_after_frame = self._build_time_fields(
             card, "Time remaining", self.amulet_hours_var,
             self.amulet_remaining_var, self.amulet_seconds_var,
-            self.apply_amulet_remaining, self.amulet_signal_limit_var)
+            self.amulet_signal_limit_var)
         self._update_end_after_visibility(
             self.amulet_end_after_frame, self.amulet_signal_limit_var, 0)
         for variable in (
@@ -1443,6 +1559,9 @@ class TimerApp:
         try:
             remaining = self._read_amulet_remaining()
         except ValueError:
+            return
+        if self.amulet_running:
+            self.apply_amulet_remaining()
             return
         self._update_end_after_visibility(
             self.amulet_end_after_frame,
@@ -1635,7 +1754,7 @@ class TimerApp:
         self.ring_end_after_frame = self._build_time_fields(
             card, "Time remaining", self.ring_hours_var,
             self.ring_remaining_var, self.ring_seconds_var,
-            self.apply_ring_remaining, self.ring_signal_limit_var)
+            self.ring_signal_limit_var)
         self._update_end_after_visibility(
             self.ring_end_after_frame, self.ring_signal_limit_var, 0)
         for variable in (
@@ -1737,7 +1856,7 @@ class TimerApp:
             card, "Reset all presets", self.reset_all_presets, fg=RED_TXT
         ).pack(fill="x", pady=(5, 0))
         tk.Label(
-            card, text="Created by Macduff © 2026",
+            card, text="Powered by Macduff © 2026",
             bg=PANEL, fg=MUTED, font=(FONT, 8),
         ).pack(fill="x", pady=(5, 0))
 
@@ -1769,6 +1888,9 @@ class TimerApp:
         try:
             remaining = self._read_ring_remaining()
         except ValueError:
+            return
+        if self.ring_running:
+            self.apply_ring_remaining()
             return
         self._update_end_after_visibility(
             self.ring_end_after_frame,
@@ -1993,8 +2115,7 @@ class TimerApp:
             lambda *_args, item=timer: self.update_imbuing_icon(item))
         self._build_time_fields(
             row, "Time remaining", timer["hours_var"],
-            timer["remaining_var"], timer["seconds_var"],
-            lambda item=timer: self.apply_imbuing_remaining(item))
+            timer["remaining_var"], timer["seconds_var"])
 
         info = tk.Frame(row, bg=PANEL)
         info.pack(fill="x", pady=(3, 0))
@@ -2109,6 +2230,9 @@ class TimerApp:
             remaining = self._read_imbuing_remaining(timer)
         except ValueError:
             return
+        if timer["running"]:
+            self.apply_imbuing_remaining(timer)
+            return
         self._preview_timer_fields(
             timer["running"], remaining, timer["clock"],
             timer["status"], timer["bar"], timer["bar_fill"],
@@ -2222,6 +2346,9 @@ class TimerApp:
             self.potion_custom_edited = True
         if not self._setting and self.potion_var.get() != CUSTOM:
             self.potion_var.set(CUSTOM)
+        if not self._setting and self.running:
+            self.apply_potion_interval()
+            return
         if not self._setting and not self.running:
             self._show_potion_ready(
                 "Ready — edit the interval or start the timer")

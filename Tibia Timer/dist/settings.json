@@ -3,5 +3,5 @@
   "amulet": "Choose your sound",
   "ring": "Choose your sound",
   "imbuing": "Choose your sound",
-  "app_size": "Small"
+  "show_welcome_popup": true
 }
