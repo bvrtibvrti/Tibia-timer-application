@@ -39,6 +39,11 @@ RED_TXT = "#e05b4f"
 GREEN_TXT = "#73c94a"
 
 FONT = "Courier New"
+APP_SIZE_SCALES = {
+    "Small": 0.75,
+    "Medium": 0.85,
+    "High": 0.95,
+}
 
 
 def choose_pixel_font(root):
@@ -503,14 +508,27 @@ class VolumeSlider(tk.Canvas):
                          highlightthickness=0, bd=0, cursor="hand2")
         self.var = variable
         self.w = width
+        self.height = 22
+        self.base_width = width
         self.pad = 8
+        self.scale = 1.0
         self.command = command
         self.bind("<Button-1>", self._set)
         self.bind("<B1-Motion>", self._set)
         self.draw()
 
+    def set_scale(self, scale):
+        self.scale = scale
+        self.w = max(1, round(self.base_width * scale))
+        self.height = max(1, round(22 * scale))
+        self.pad = max(1, round(8 * scale))
+        self.configure(width=self.w, height=self.height)
+        self.draw()
+
     def _set(self, event):
         usable = self.w - 2 * self.pad
+        if usable <= 0:
+            return
         value = max(0, min(100, round((event.x - self.pad) / usable * 100)))
         self.var.set(value)
         self.draw()
@@ -521,13 +539,28 @@ class VolumeSlider(tk.Canvas):
         self.delete("all")
         v = self.var.get()
         x = self.pad + (self.w - 2 * self.pad) * v / 100
-        self.create_rectangle(self.pad, 8, self.w - self.pad, 14,
+        top = round(8 * self.scale)
+        bottom = round(14 * self.scale)
+        self.create_rectangle(self.pad, top, self.w - self.pad, bottom,
                               fill=BAR_BG, outline=LIGHT)
         if v > 0:
-            self.create_rectangle(self.pad + 1, 9, x, 13, fill=YELLOW, outline="")
-        self.create_rectangle(x - 5, 2, x + 5, 20, fill="#8c8c8c", outline="#1a1a1a")
-        self.create_line(x - 4, 3, x + 4, 3, fill="#d0d0d0")
-        self.create_line(x - 4, 3, x - 4, 19, fill="#d0d0d0")
+            self.create_rectangle(
+                self.pad + 1, top + 1, x, bottom - 1,
+                fill=YELLOW, outline="")
+        knob_radius = max(1, round(5 * self.scale))
+        knob_top = round(2 * self.scale)
+        knob_bottom = self.height - knob_top
+        self.create_rectangle(
+            x - knob_radius, knob_top, x + knob_radius, knob_bottom,
+            fill="#8c8c8c", outline="#1a1a1a")
+        line_offset = max(1, round(4 * self.scale))
+        line_top = max(1, round(3 * self.scale))
+        self.create_line(
+            x - line_offset, line_top, x + line_offset, line_top,
+            fill="#d0d0d0")
+        self.create_line(
+            x - line_offset, line_top, x - line_offset,
+            self.height - line_top, fill="#d0d0d0")
 
 
 class PixelScrollbar(tk.Canvas):
@@ -653,6 +686,7 @@ def section_header(parent, text):
 # ----------------------------------------------------------- application --
 class TimerApp:
     BAR_W = 230
+    BAR_H = 16
 
     def __init__(self, root):
         global FONT
@@ -661,7 +695,13 @@ class TimerApp:
         root.title("Timer Tibia")
         root.configure(bg=BG)
         root.resizable(False, False)
-        self.saved_sound_settings = self._load_sound_settings()
+        self.saved_settings = self._load_settings()
+        self.app_size_var = tk.StringVar(
+            value=self.saved_settings.get("app_size", "Small"))
+        self.base_tk_scaling = float(root.tk.call("tk", "scaling"))
+        self._set_size_metrics(APP_SIZE_SCALES[self.app_size_var.get()])
+        root.tk.call(
+            "tk", "scaling", self.base_tk_scaling * self.ui_scale)
         self.logo = None
         self.set_icon()
         self.potion_icons = self.load_potion_icons()
@@ -707,13 +747,13 @@ class TimerApp:
         self.signal_limit_var = tk.StringVar(value="1")
         self.volume_var = tk.IntVar(value=70)
         self.sound_var = tk.StringVar(
-            value=self.saved_sound_settings.get("potion", CHOOSE_SOUND))
+            value=self.saved_settings.get("potion", CHOOSE_SOUND))
         self.amulet_sound_var = tk.StringVar(
-            value=self.saved_sound_settings.get("amulet", CHOOSE_SOUND))
+            value=self.saved_settings.get("amulet", CHOOSE_SOUND))
         self.ring_sound_var = tk.StringVar(
-            value=self.saved_sound_settings.get("ring", CHOOSE_SOUND))
+            value=self.saved_settings.get("ring", CHOOSE_SOUND))
         self.imbuing_sound_var = tk.StringVar(
-            value=self.saved_sound_settings.get("imbuing", CHOOSE_SOUND))
+            value=self.saved_settings.get("imbuing", CHOOSE_SOUND))
         self.potion_custom_edited = False
         self._setting = False  # True while a potion fills in the fields
 
@@ -726,18 +766,45 @@ class TimerApp:
         if self.logo:
             tk.Label(head, image=self.logo, bg=PANEL).pack(side="left", padx=8, pady=6)
         subtitle = "Potion, gear and imbuement timers"
+        self.subtitle_text = subtitle
         subtitle_width = tkfont.Font(
             root=root, family=FONT, size=8).measure(subtitle)
-        title = tk.Canvas(
-            head, width=max(230, subtitle_width + 4), height=46,
+        self.title_canvas = tk.Canvas(
+            head,
+            width=max(self.title_canvas_min_width,
+                      subtitle_width + round(4 * self.ui_scale)),
+            height=self.title_canvas_height,
             bg=PANEL, highlightthickness=0)
-        title.pack(side="left", padx=(4, 8))
-        title.create_text(2, 18, text="Timer Tibia", anchor="w",
-                          fill=SHADOW, font=(FONT, 17, "bold"))
-        title.create_text(0, 16, text="Timer Tibia", anchor="w",
-                          fill=YELLOW, font=(FONT, 17, "bold"))
-        title.create_text(1, 37, text=subtitle, anchor="w",
-                          fill=MUTED, font=(FONT, 8))
+        self.title_canvas.pack(side="left", padx=(4, 8))
+        self.title_shadow = self.title_canvas.create_text(
+            round(2 * self.ui_scale), round(18 * self.ui_scale),
+            text="Timer Tibia", anchor="w", fill=SHADOW,
+            font=(FONT, 17, "bold"))
+        self.title_text = self.title_canvas.create_text(
+            0, round(16 * self.ui_scale), text="Timer Tibia",
+            anchor="w", fill=YELLOW, font=(FONT, 17, "bold"))
+        self.title_subtitle = self.title_canvas.create_text(
+            round(self.ui_scale), round(37 * self.ui_scale),
+            text=subtitle, anchor="w", fill=MUTED, font=(FONT, 8))
+
+        self.app_size_card = tk.Frame(
+            head, bg=PANEL, bd=2, relief="ridge", padx=6, pady=4)
+        self.app_size_card.pack(side="right", padx=8, pady=4)
+        tk.Label(
+            self.app_size_card, text="Size", bg=PANEL, fg=TEXT,
+            font=(FONT, 9)).pack(side="left", padx=(0, 5))
+        size_option = tk.OptionMenu(
+            self.app_size_card, self.app_size_var, *APP_SIZE_SCALES,
+            command=self.apply_app_size)
+        size_option.config(
+            bg=BTN, fg=TEXT, activebackground=BTN_HOVER,
+            activeforeground=YELLOW, relief="raised", bd=2,
+            highlightthickness=0, font=(FONT, 8, "bold"),
+            width=max(map(len, APP_SIZE_SCALES)), cursor="hand2")
+        size_option["menu"].config(
+            bg=PANEL, fg=TEXT, activebackground=BTN,
+            activeforeground=YELLOW, font=(FONT, 8), bd=1)
+        size_option.pack(side="left")
 
         columns = tk.Frame(outer, bg=BG)
         columns.pack(fill="x", pady=(6, 0))
@@ -826,9 +893,75 @@ class TimerApp:
         for sound_var in (
                 self.sound_var, self.amulet_sound_var,
                 self.ring_sound_var, self.imbuing_sound_var):
-            sound_var.trace_add("write", self._save_sound_settings)
+            sound_var.trace_add("write", self._save_settings)
+        self.app_size_var.trace_add("write", self._save_settings)
+
+    def _set_size_metrics(self, scale):
+        self.ui_scale = scale
+        self.BAR_W = max(1, round(TimerApp.BAR_W * scale))
+        self.BAR_H = max(1, round(TimerApp.BAR_H * scale))
+        self.title_canvas_height = max(1, round(46 * scale))
+        self.title_canvas_min_width = max(1, round(230 * scale))
+        self.imbuing_view_height = max(1, round(270 * scale))
+        self.scrollbar_width = max(1, round(16 * scale))
+        self.volume_slider_width = max(1, round(110 * scale))
+
+    def apply_app_size(self, size):
+        scale = APP_SIZE_SCALES.get(size)
+        if scale is None:
+            messagebox.showerror(
+                "Application size", "Choose Small, Medium, or High.",
+                parent=self.root)
+            return
+        old_bar_width = self.BAR_W
+        bar_states = []
+        for canvas, item in self._progress_bars():
+            coords = canvas.coords(item)
+            fraction = coords[2] / old_bar_width if old_bar_width else 0
+            color = canvas.itemcget(item, "fill")
+            bar_states.append((canvas, item, fraction, color))
+
+        self.root.tk.call(
+            "tk", "scaling", self.base_tk_scaling * scale)
+        self._set_size_metrics(scale)
+
+        subtitle_width = tkfont.Font(
+            root=self.root, family=FONT, size=8).measure(self.subtitle_text)
+        self.title_canvas.configure(
+            width=max(
+                self.title_canvas_min_width,
+                subtitle_width + round(4 * scale)),
+            height=self.title_canvas_height)
+        self.title_canvas.coords(
+            self.title_shadow, round(2 * scale), round(18 * scale))
+        self.title_canvas.coords(
+            self.title_text, 0, round(16 * scale))
+        self.title_canvas.coords(
+            self.title_subtitle, round(scale), round(37 * scale))
+        self.imbuing_canvas.configure(height=self.imbuing_view_height)
+        self.imbuing_scrollbar.configure(width=self.scrollbar_width)
+        self.volume_slider.set_scale(scale)
+
+        for canvas, item, fraction, color in bar_states:
+            canvas.configure(width=self.BAR_W, height=self.BAR_H)
+            self.set_bar(canvas, item, fraction, color)
+        self._equalize_timer_cards()
+
+    def _progress_bars(self):
+        bars = [
+            (self.hp, self.hp_fill),
+            (self.amulet_bar, self.amulet_bar_fill),
+            (self.ring_bar, self.ring_bar_fill),
+        ]
+        bars.extend(
+            (timer["bar"], timer["bar_fill"])
+            for timer in self.imbuing_timers)
+        return bars
 
     def _equalize_timer_cards(self):
+        for card in self.timer_cards:
+            card.pack_propagate(True)
+            card.configure(width=0, height=0)
         self.root.update_idletasks()
         width = max(card.winfo_reqwidth() for card in self.timer_cards)
         height = max(card.winfo_reqheight() for card in self.timer_cards)
@@ -839,7 +972,7 @@ class TimerApp:
     def reset_all_presets(self):
         if not messagebox.askyesno(
                 "Reset all presets",
-                "Stop all timers and clear their selected presets and times?",
+                "Stop all timers, clear their presets and times, reset sound choices, and remove all Imbuing rows?",
                 parent=self.root):
             return
         self.potion_var.set(CUSTOM)
@@ -848,28 +981,30 @@ class TimerApp:
         self.reset_amulet_timer()
         self.ring_var.set(CHOOSE_RING)
         self.reset_ring_timer()
-        for timer in self.imbuing_timers:
-            timer["var"].set(CHOOSE_IMBUEMENT)
-            self.reset_imbuing_timer(timer)
+        for sound_var in (
+                self.sound_var, self.amulet_sound_var,
+                self.ring_sound_var, self.imbuing_sound_var):
+            sound_var.set(CHOOSE_SOUND)
+        for timer in tuple(self.imbuing_timers):
+            self.remove_imbuing_timer(timer)
 
-    def _sound_settings_path(self):
+    def _settings_path(self):
         config_dir = os.environ.get("APPDATA")
         if not config_dir:
             config_dir = os.path.join(os.path.expanduser("~"), ".config")
         return os.path.join(config_dir, "Tibia Timer", "settings.json")
 
     def _sound_setting_options(self):
-        common_options = set(SOUND_PRESETS) | {CHOOSE_SOUND}
-        voiced_options = common_options | {VOICE_SOUND}
+        sound_options = set(SOUND_PRESETS) | {CHOOSE_SOUND}
         return {
-            "potion": common_options,
-            "amulet": voiced_options,
-            "ring": voiced_options,
-            "imbuing": voiced_options,
+            "potion": sound_options,
+            "amulet": sound_options,
+            "ring": sound_options,
+            "imbuing": sound_options,
         }
 
-    def _load_sound_settings(self):
-        path = self._sound_settings_path()
+    def _load_settings(self):
+        path = self._settings_path()
         try:
             with open(path, "r", encoding="utf-8") as settings_file:
                 saved = json.load(settings_file)
@@ -877,14 +1012,14 @@ class TimerApp:
             return {}
         except (OSError, json.JSONDecodeError) as exc:
             messagebox.showwarning(
-                "Sound settings",
-                f"Could not load saved sound choices:\n{exc}",
+                "Application settings",
+                f"Could not load saved application settings:\n{exc}",
                 parent=self.root)
             return {}
         if not isinstance(saved, dict):
             messagebox.showwarning(
-                "Sound settings",
-                "Saved sound choices are invalid; using default sounds.",
+                "Application settings",
+                "Saved application settings are invalid; using defaults.",
                 parent=self.root)
             return {}
 
@@ -894,16 +1029,23 @@ class TimerApp:
             sound = saved.get(timer, CHOOSE_SOUND)
             if isinstance(sound, str) and sound in options:
                 valid[timer] = sound
+            elif sound == VOICE_SOUND:
+                valid[timer] = CHOOSE_SOUND
             elif timer in saved:
                 invalid.append(timer)
+        size = saved.get("app_size", "Small")
+        if isinstance(size, str) and size in APP_SIZE_SCALES:
+            valid["app_size"] = size
+        elif "app_size" in saved:
+            invalid.append("application size")
         if invalid:
             messagebox.showwarning(
-                "Sound settings",
-                "Some saved sound choices are invalid and were ignored.",
+                "Application settings",
+                "Some saved settings are invalid and were ignored.",
                 parent=self.root)
         return valid
 
-    def _save_sound_settings(self, *_):
+    def _save_settings(self, *_):
         settings = {
             name: variable.get()
             for name, variable in (
@@ -911,9 +1053,10 @@ class TimerApp:
                 ("amulet", self.amulet_sound_var),
                 ("ring", self.ring_sound_var),
                 ("imbuing", self.imbuing_sound_var),
+                ("app_size", self.app_size_var),
             )
         }
-        directory = os.path.dirname(self._sound_settings_path())
+        directory = os.path.dirname(self._settings_path())
         temp_path = None
         try:
             os.makedirs(directory, exist_ok=True)
@@ -923,7 +1066,7 @@ class TimerApp:
                     delete=False) as settings_file:
                 temp_path = settings_file.name
                 json.dump(settings, settings_file, indent=2)
-            os.replace(temp_path, self._sound_settings_path())
+            os.replace(temp_path, self._settings_path())
         except OSError as exc:
             if temp_path is not None:
                 try:
@@ -933,8 +1076,8 @@ class TimerApp:
                 except OSError:
                     pass
             messagebox.showwarning(
-                "Sound settings",
-                f"Could not save sound choices:\n{exc}",
+                "Application settings",
+                f"Could not save application settings:\n{exc}",
                 parent=self.root)
 
     def _reset_voice_warning_state(self, timer, duration, fired_state=None):
@@ -1054,8 +1197,6 @@ class TimerApp:
         controls = tk.Frame(sound_row, bg=PANEL)
         controls.pack(side="right")
         sound_options = tuple(SOUND_PRESETS)
-        if timer != "potion":
-            sound_options += (VOICE_SOUND,)
         option = tk.OptionMenu(controls, sound_var, *sound_options)
         option.config(
             bg=BTN, fg=TEXT, activebackground=BTN_HOVER,
@@ -1532,10 +1673,12 @@ class TimerApp:
         list_container = tk.Frame(card, bg=PANEL)
         list_container.pack(fill="both", expand=True, pady=(5, 0))
         self.imbuing_canvas = tk.Canvas(
-            list_container, height=270, bg=PANEL, highlightthickness=0,
+            list_container, height=self.imbuing_view_height,
+            bg=PANEL, highlightthickness=0,
             bd=0)
         scrollbar = PixelScrollbar(
-            list_container, command=self.imbuing_canvas.yview)
+            list_container, command=self.imbuing_canvas.yview,
+            width=self.scrollbar_width)
         self.imbuing_canvas.configure(yscrollcommand=scrollbar.set)
         self.imbuing_canvas.pack(side="left", fill="both", expand=True)
         self.imbuing_scrollbar = scrollbar
@@ -1581,10 +1724,12 @@ class TimerApp:
         row.pack(fill="x")
         tk.Label(row, text="Alert volume (all timers)", bg=PANEL, fg=TEXT,
                  font=(FONT, 9)).pack(side="left")
-        VolumeSlider(
+        self.volume_slider = VolumeSlider(
             row, self.volume_var, width=110,
             command=lambda value: self.vol_lbl.config(text=f"{value}%")
-        ).pack(side="left", padx=(10, 0))
+        )
+        self.volume_slider.pack(side="left", padx=(10, 0))
+        self.volume_slider.set_scale(self.ui_scale)
         self.vol_lbl = tk.Label(row, text="70%", width=5, bg=PANEL, fg=YELLOW,
                                 font=(FONT, 9, "bold"))
         self.vol_lbl.pack(side="left")
@@ -2138,10 +2283,12 @@ class TimerApp:
             parent, bg=BAR_BG, bd=2, relief="sunken",
             highlightthickness=1, highlightbackground=EDGE)
         frame.pack(pady=(2, 0))
-        canvas = tk.Canvas(frame, width=self.BAR_W, height=16, bg=BAR_BG,
-                           highlightthickness=0)
+        canvas = tk.Canvas(
+            frame, width=self.BAR_W, height=self.BAR_H, bg=BAR_BG,
+            highlightthickness=0)
         canvas.pack()
-        fill = canvas.create_rectangle(0, 0, 0, 16, fill="#00bc00", outline="")
+        fill = canvas.create_rectangle(
+            0, 0, 0, self.BAR_H, fill="#00bc00", outline="")
         return canvas, fill
 
     # ------------------------------------------------------------ icon -----
@@ -2216,7 +2363,7 @@ class TimerApp:
 
     def set_bar(self, canvas, item, fraction, color):
         w = self.BAR_W * max(0.0, min(1.0, fraction))
-        canvas.coords(item, 0, 0, w, 16)
+        canvas.coords(item, 0, 0, w, self.BAR_H)
         canvas.itemconfigure(item, fill=color)
 
     def reset_display(self):

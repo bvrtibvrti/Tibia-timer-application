@@ -4,8 +4,13 @@ A simple Tibia-inspired timer that plays an alarm at selected intervals. Use it 
 
 ## Release history
 
-- **Application created:** 2026-12-16 (first `Timer.pyw` commit in the repository history).
-- **First release:** v1.0.0 — 2026-12-17.
+- **v1.3.1 — Sound selection refinement:** Removed Andy and the no-op `Choose your sound` entry from sound dropdowns. The placeholder remains visible when no sound is selected. `Reset all presets` clears the saved sound choices.
+- **v1.3.0 — UI and preferences:** Added the Tibia-inspired pixel style, five selectable alert tones, Small/Medium/High sizing (Small by default), and saved sound and size preferences. Expanded Reset all presets to clear all timer states and remove Imbuing rows.
+- **v1.2.0 — Multiple Imbuing timers:** Added independent Imbuing countdowns, Add/Remove controls, Start all timers, and the empty initial state.
+- **v1.1.0 — Timer and voice improvements:** Added automatic voice completion messages and warnings, plus improved remaining-time editing and End after behavior.
+- **v1.0.0 — Initial release:** Introduced the Potion, Amulet, Ring, and Imbuing timers.
+
+These version numbers summarize the feature milestones documented in the project; they are not Git tags.
 
 ## Running the app
 
@@ -20,15 +25,17 @@ Run `dist/Tibia Timer.exe`. Python does not need to be installed.
 5. Click `Start potion timer` to begin. Click `Stop potion timer` to stop it.
 6. Click `Test sound` to preview the selected sound.
 
-Selected sounds for Potion, Amulet, Ring, and Imbuing are saved automatically and restored the next time the app opens.
+When no sound is selected, the sound control displays `Choose your sound`; it is not an item in the dropdown. Selected sounds for Potion, Amulet, Ring, and Imbuing are saved automatically and restored the next time the app opens. `Reset all presets` also clears all four sound choices.
+
+Use the `Size` tile in the upper-right corner to switch between `Small` (75%), `Medium` (85%), and `High` (95%). `Small` is the initial default, and the size choice is remembered.
 
 Applying a zero Potion interval while idle displays `00:00:00` and `Ready`. Applying zero while the timer is running ends it and plays Andy's completion message.
 
-When the Potion Timer reaches the selected signal limit, it skips the selected sound and Andy speaks the completion message. In the Amulet, Ring, and Imbuing sound lists, choosing `Andy` plays the spoken completion message instead of a tone.
+When the Potion Timer reaches the selected signal limit, it skips the selected sound and Andy speaks the completion message. Andy is not selectable in any sound dropdown; completion messages and voice warnings are played automatically.
 
-The selected sound plays at non-final Potion Timer signals. At the final signal, the selected sound is skipped and Andy says, “Your potion has ended.” Andy is not an option in the Potion sound list. All timers play male English voice warnings at five minutes and ten seconds remaining, regardless of the selected sound. For finite Potion, Amulet, and Ring repeat limits, warnings play only during the final interval; with unlimited repeats (`End after` is `0`), there is no final interval and no voice warning. Each imbuing countdown tracks its own warning state. A 10-minute potion interval skips the five-minute warning. Andy and the voice warnings use the shared Volume setting and are bundled with the app, so no speech voice or internet connection is needed at runtime.
+The selected sound plays at non-final Potion Timer signals. At the final signal, the selected sound is skipped and Andy says, “Your potion has ended.” All timers play male English voice warnings at five minutes and ten seconds remaining, regardless of the selected sound. For finite Potion, Amulet, and Ring repeat limits, warnings play only during the final interval; with unlimited repeats (`End after` is `0`), there is no final interval and no voice warning. Each imbuing countdown tracks its own warning state. A 10-minute potion interval skips the five-minute warning. Andy and the voice warnings use the shared Volume setting and are bundled with the app, so no speech voice or internet connection is needed at runtime.
 
-For Amulet and Ring timers, the selected sound plays only between repeated intervals. Andy announces expiry after a single interval (`End after = 1`) and at the end of the final repeated interval; the selected sound plays only between intervals. Selecting `Andy` uses his voice instead of a tone between intervals. If a selected Amulet or Ring's remaining time is shortened, later intervals restart at that item's full preset duration. With `Choose ...` and a custom duration, later intervals repeat that custom duration. Imbuing has no repeat option; each imbuing countdown ends independently, plays Andy's completion message, and also plays the selected sound when a tone is selected.
+For Amulet and Ring timers, the selected sound plays only between repeated intervals. Andy announces expiry after a single interval (`End after = 1`) and at the end of the final repeated interval; the selected sound plays only between intervals. If a selected Amulet or Ring's remaining time is shortened, later intervals restart at that item's full preset duration. With `Choose ...` and a custom duration, later intervals repeat that custom duration. Imbuing has no repeat option; each imbuing countdown ends independently, plays Andy's completion message, and also plays the selected sound when a tone is selected.
 
 `End after` defaults to `1` wherever it is available. It appears for Amulet and Ring durations up to 60 minutes, including when a longer selected preset is adjusted to 60 minutes or less; the field updates as the remaining-time values change. Potion intervals under 60 minutes also show it. A 60-minute Potion interval hides the field and ends after one interval. Imbuing is always a one-shot timer and never shows `End after`. When the field is visible, it repeats the duration and stops after the chosen number of signals; `0` means unlimited. Durations over 60 minutes remain one-shot timers.
 
@@ -42,9 +49,9 @@ Use the separate `Ring Timer` section to track a ring duration independently. Se
 
 ## Imbuing timer
 
-Use the separate `Imbuing Timer` section to track multiple imbuements at once. It starts empty; click the centered `Add imbuement` button to add the first row. Each row has its own imbuement selection, remaining time, progress, and Start/Stop and Apply time controls. Select an imbuement to load its 20-hour duration, or enter a custom remaining time in hours, minutes, and seconds. Use `Add imbuement` to create more timers and `Remove` to delete a row; removing the last row returns to the empty view. `Start all timers` starts every stopped row with a non-zero time and leaves already running rows alone. All rows share one sound selection and the global alert volume. On expiry, Andy announces completion and the selected tone also plays (unless `Andy` is selected). Preset durations are based on the [TibiaWiki Imbuing page](https://tibia.fandom.com/wiki/Imbuing).
+Use the separate `Imbuing Timer` section to track multiple imbuements at once. It starts empty; click the centered `Add imbuement` button to add the first row. Each row has its own imbuement selection, remaining time, progress, and Start/Stop and Apply time controls. Select an imbuement to load its 20-hour duration, or enter a custom remaining time in hours, minutes, and seconds. Use `Add imbuement` to create more timers and `Remove` to delete a row; removing the last row returns to the empty view. `Start all timers` starts every stopped row with a non-zero time and leaves already running rows alone. All rows share one sound selection and the global alert volume. On expiry, Andy announces completion and the selected tone also plays when a tone is selected. Preset durations are based on the [TibiaWiki Imbuing page](https://tibia.fandom.com/wiki/Imbuing).
 
-Use `Reset all presets` in the Volume section to stop all timers and return their selections and times to their initial values. It keeps the Imbuing rows and saved sound choices.
+Use `Reset all presets` in the Volume section to stop all timers, return their selections and times to their initial values, reset all sound choices to `Choose your sound`, and remove all Imbuing rows. The Imbuing section returns to its empty view.
 
 Editing a timer's remaining-time fields while idle immediately previews the clock and bar. Use `Apply time` to apply the edited duration to a running timer. Potion, amulet, ring, and imbuing timers have separate sound selections and share one volume setting in the bottom `Volume` section.
 
