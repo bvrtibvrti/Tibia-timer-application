@@ -39,10 +39,42 @@ RED_TXT = "#e05b4f"
 GREEN_TXT = "#73c94a"
 
 FONT = "Courier New"
-APP_VERSION = "v1.3.3"
+APP_VERSION = "v1.3.6"
 APP_SIZE_SCALES = {
     "Small": 0.75,
 }
+
+THEME_PRESETS = {
+    "Classic": {
+        "BG": "#17130f", "PANEL": "#35291f", "BTN": "#65482d",
+        "BTN_HOVER": "#856039", "BAR_BG": "#100d0a",
+        "INPUT_BG": "#1d1711", "LIGHT": "#b58a4d", "EDGE": "#8f6c3e",
+        "TEXT": "#ead9b0", "MUTED": "#aa966e", "YELLOW": "#f3ca5e",
+        "SHADOW": "#080604", "RED_TXT": "#e05b4f",
+        "GREEN_TXT": "#73c94a",
+    },
+    "Stone": {
+        "BG": "#17191a", "PANEL": "#34393a", "BTN": "#555d5b",
+        "BTN_HOVER": "#707977", "BAR_BG": "#101212",
+        "INPUT_BG": "#202425", "LIGHT": "#9aa39e", "EDGE": "#747d79",
+        "TEXT": "#dde3df", "MUTED": "#adb6b1", "YELLOW": "#d8c99a",
+        "SHADOW": "#090a0a", "RED_TXT": "#d66d62",
+        "GREEN_TXT": "#77a967",
+    },
+    "Midnight": {
+        "BG": "#10121a", "PANEL": "#242938", "BTN": "#3d465f",
+        "BTN_HOVER": "#596783", "BAR_BG": "#090b10",
+        "INPUT_BG": "#171b27", "LIGHT": "#7f8dab", "EDGE": "#626f8a",
+        "TEXT": "#dbe3f3", "MUTED": "#9eabc5", "YELLOW": "#d9c56f",
+        "SHADOW": "#07080d", "RED_TXT": "#d46b79",
+        "GREEN_TXT": "#79bd91",
+    },
+}
+
+
+def set_theme_palette(theme_name):
+    palette = THEME_PRESETS.get(theme_name, THEME_PRESETS["Classic"])
+    globals().update(palette)
 
 
 def choose_pixel_font(root):
@@ -691,10 +723,14 @@ class TimerApp:
         global FONT
         FONT = choose_pixel_font(root)
         self.root = root
+        self.saved_settings = self._load_settings()
+        self.theme_var = tk.StringVar(
+            value=self.saved_settings.get("theme", "Classic"))
+        self.active_theme = self.theme_var.get()
+        set_theme_palette(self.theme_var.get())
         root.title("Timer Tibia")
         root.configure(bg=BG)
         root.resizable(False, False)
-        self.saved_settings = self._load_settings()
         self.base_tk_scaling = float(root.tk.call("tk", "scaling"))
         self._set_size_metrics(APP_SIZE_SCALES["Small"])
         root.tk.call(
@@ -785,9 +821,26 @@ class TimerApp:
         self.title_subtitle = self.title_canvas.create_text(
             round(self.ui_scale), round(37 * self.ui_scale),
             text=subtitle, anchor="w", fill=MUTED, font=(FONT, 8))
+        header_actions = tk.Frame(head, bg=PANEL)
+        header_actions.pack(side="right", padx=(8, 4), pady=6)
         BevelButton(
-            head, "How to use", self._show_how_to_use, fg=YELLOW
-        ).pack(side="right", padx=(8, 4), pady=6)
+            header_actions, "How to use", self._show_how_to_use, fg=YELLOW
+        ).pack(side="left", padx=(0, 5))
+        tk.Label(
+            header_actions, text="Theme", bg=PANEL, fg=TEXT,
+            font=(FONT, 9)).pack(side="left", padx=(0, 5))
+        theme_option = tk.OptionMenu(
+            header_actions, self.theme_var, *THEME_PRESETS,
+            command=self.apply_theme)
+        theme_option.config(
+            bg=BTN, fg=TEXT, activebackground=BTN_HOVER,
+            activeforeground=YELLOW, relief="raised", bd=2,
+            highlightthickness=0, font=(FONT, 8, "bold"),
+            width=max(map(len, THEME_PRESETS)), cursor="hand2")
+        theme_option["menu"].config(
+            bg=PANEL, fg=TEXT, activebackground=BTN,
+            activeforeground=YELLOW, font=(FONT, 8), bd=1)
+        theme_option.pack(side="left")
 
         columns = tk.Frame(outer, bg=BG)
         columns.pack(fill="x", pady=(6, 0))
@@ -887,6 +940,7 @@ class TimerApp:
                 self.sound_var, self.amulet_sound_var,
                 self.ring_sound_var, self.imbuing_sound_var):
             sound_var.trace_add("write", self._save_settings)
+        self.theme_var.trace_add("write", self._save_settings)
         root.after_idle(self._center_window)
         root.after(100, self._center_window)
         root.after(500, self._center_window)
@@ -905,6 +959,78 @@ class TimerApp:
         x = max(0, (screen_width - width) // 2)
         y = max(0, (screen_height - height) // 2)
         self.root.geometry(f"{width}x{height}+{x}+{y}")
+
+    def _replace_widget_palette(self, widget, old_palette, new_palette):
+        color_map = {}
+        for palette in THEME_PRESETS.values():
+            for name, color in palette.items():
+                color_map[color.casefold()] = new_palette[name]
+        options = (
+            "background", "foreground", "activebackground",
+            "activeforeground", "highlightbackground", "highlightcolor",
+            "selectcolor", "disabledforeground", "insertbackground")
+        for option in options:
+            try:
+                value = widget.cget(option)
+            except tk.TclError:
+                continue
+            replacement = color_map.get(value.casefold()) if isinstance(value, str) else None
+            if replacement:
+                try:
+                    widget.configure(**{option: replacement})
+                except tk.TclError:
+                    pass
+
+        if isinstance(widget, tk.OptionMenu):
+            try:
+                menu = widget["menu"]
+                for option in (
+                        "background", "foreground",
+                        "activebackground", "activeforeground",
+                        "disabledforeground"):
+                    value = menu.cget(option)
+                    replacement = (
+                        color_map.get(value.casefold())
+                        if isinstance(value, str) else None)
+                    if replacement:
+                        menu.configure(**{option: replacement})
+            except tk.TclError:
+                pass
+
+        if isinstance(widget, tk.Canvas):
+            for item in widget.find_all():
+                for option in ("fill", "outline", "foreground"):
+                    try:
+                        value = widget.itemcget(item, option)
+                    except tk.TclError:
+                        continue
+                    replacement = (
+                        color_map.get(value.casefold())
+                        if isinstance(value, str) else None)
+                    if replacement:
+                        widget.itemconfigure(item, **{option: replacement})
+
+    def _apply_palette_to_tree(self, widget, old_palette, new_palette):
+        self._replace_widget_palette(widget, old_palette, new_palette)
+        for child in widget.winfo_children():
+            self._apply_palette_to_tree(child, old_palette, new_palette)
+
+    def apply_theme(self, theme_name):
+        if theme_name not in THEME_PRESETS:
+            return
+        old_palette = THEME_PRESETS[self.active_theme]
+        new_palette = THEME_PRESETS[theme_name]
+        set_theme_palette(theme_name)
+        self.active_theme = theme_name
+        self.root.configure(bg=BG)
+        self._apply_palette_to_tree(
+            self.root, old_palette, new_palette)
+        for popup in self.root.winfo_children():
+            if isinstance(popup, tk.Toplevel):
+                self._apply_palette_to_tree(
+                    popup, old_palette, new_palette)
+        self.root.update_idletasks()
+        self.root.after_idle(self._equalize_timer_cards)
 
     def _copy_email(self, mail_label):
         email = "bartekmcdf@gmail.com"
@@ -1156,6 +1282,13 @@ class TimerApp:
             valid["show_welcome_popup"] = show_welcome
         elif "show_welcome_popup" in saved:
             invalid.append("welcome popup setting")
+        theme = saved.get("theme", "Classic")
+        if theme == "Tibia":
+            theme = "Classic"
+        if isinstance(theme, str) and theme in THEME_PRESETS:
+            valid["theme"] = theme
+        elif "theme" in saved:
+            invalid.append("theme")
         if invalid:
             messagebox.showwarning(
                 "Application settings",
@@ -1172,6 +1305,7 @@ class TimerApp:
                 ("ring", self.ring_sound_var),
                 ("imbuing", self.imbuing_sound_var),
                 ("show_welcome_popup", self.show_welcome_popup_var),
+                ("theme", self.theme_var),
             )
         }
         directory = os.path.dirname(self._settings_path())
