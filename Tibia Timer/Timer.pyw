@@ -7,6 +7,7 @@ Works on Windows, macOS and Linux. Needs only Python 3 with tkinter.
 import glob
 import ctypes
 import io
+import json
 import math
 import os
 import struct
@@ -529,6 +530,104 @@ class VolumeSlider(tk.Canvas):
         self.create_line(x - 4, 3, x - 4, 19, fill="#d0d0d0")
 
 
+class PixelScrollbar(tk.Canvas):
+    """A bronze, pixel-styled vertical scrollbar."""
+
+    def __init__(self, master, command, width=16):
+        super().__init__(
+            master, width=width, height=1, bg=PANEL,
+            highlightthickness=0, bd=0, cursor="hand2")
+        self.command = command
+        self.first = 0.0
+        self.last = 1.0
+        self.drag_offset = None
+        self.bind("<Configure>", self._draw)
+        self.bind("<Button-1>", self._on_press)
+        self.bind("<B1-Motion>", self._on_drag)
+        self.bind("<ButtonRelease-1>", self._on_release)
+        self.bind("<MouseWheel>", self._on_mousewheel)
+
+    def set(self, first, last):
+        self.first = float(first)
+        self.last = float(last)
+        self._draw()
+
+    def _thumb_bounds(self):
+        track_top = 3
+        track_bottom = max(track_top + 1, self.winfo_height() - 3)
+        track_height = track_bottom - track_top
+        visible_fraction = max(0.0, min(1.0, self.last - self.first))
+        thumb_height = min(
+            track_height, max(24, round(track_height * visible_fraction)))
+        travel = track_height - thumb_height
+        scroll_range = 1.0 - visible_fraction
+        position = self.first / scroll_range if scroll_range else 0.0
+        thumb_top = track_top + round(travel * max(0.0, min(1.0, position)))
+        return thumb_top, thumb_top + thumb_height
+
+    def _draw(self, _event=None):
+        self.delete("all")
+        width = self.winfo_width()
+        height = self.winfo_height()
+        if width <= 1 or height <= 1:
+            return
+        self.create_rectangle(
+            1, 1, width - 2, height - 2,
+            fill=PANEL, outline=EDGE)
+        self.create_rectangle(
+            4, 3, width - 5, height - 4,
+            fill=BAR_BG, outline=SHADOW)
+        top, bottom = self._thumb_bounds()
+        self.create_rectangle(
+            3, top, width - 4, bottom,
+            fill=BTN, outline=SHADOW)
+        self.create_line(
+            4, top + 1, width - 5, top + 1, fill=LIGHT)
+        self.create_line(
+            4, top + 1, 4, max(top + 1, bottom - 1), fill=LIGHT)
+        self.create_line(
+            4, bottom - 1, width - 5, bottom - 1, fill=SHADOW)
+        center = (top + bottom) // 2
+        self.create_line(6, center - 2, width - 7, center - 2, fill=EDGE)
+        self.create_line(6, center, width - 7, center, fill=LIGHT)
+        self.create_line(6, center + 2, width - 7, center + 2, fill=EDGE)
+
+    def _on_press(self, event):
+        top, bottom = self._thumb_bounds()
+        if top <= event.y <= bottom:
+            self.drag_offset = event.y - top
+        else:
+            direction = -1 if event.y < top else 1
+            self.command("scroll", direction, "pages")
+        return "break"
+
+    def _on_drag(self, event):
+        if self.drag_offset is None:
+            return "break"
+        top, bottom = self._thumb_bounds()
+        track_top = 3
+        track_bottom = max(track_top + 1, self.winfo_height() - 3)
+        travel = track_bottom - track_top - (bottom - top)
+        if travel > 0:
+            visible_fraction = max(
+                0.0, min(1.0, self.last - self.first))
+            position = (
+                (event.y - self.drag_offset - track_top) / travel
+                * (1.0 - visible_fraction))
+            self.command("moveto", max(0.0, min(1.0, position)))
+        return "break"
+
+    def _on_release(self, _event):
+        self.drag_offset = None
+
+    def _on_mousewheel(self, event):
+        if event.delta:
+            units = max(1, abs(event.delta) // 120)
+            direction = -1 if event.delta > 0 else 1
+            self.command("scroll", direction * units, "units")
+        return "break"
+
+
 def make_spin(parent, var, from_, to, inc, width=7):
     return tk.Spinbox(parent, from_=from_, to=to, increment=inc,
                       textvariable=var, width=width, justify="center",
@@ -562,6 +661,7 @@ class TimerApp:
         root.title("Timer Tibia")
         root.configure(bg=BG)
         root.resizable(False, False)
+        self.saved_sound_settings = self._load_sound_settings()
         self.logo = None
         self.set_icon()
         self.potion_icons = self.load_potion_icons()
@@ -599,23 +699,21 @@ class TimerApp:
         self.ring_seconds_var = tk.StringVar(value="0")
         self.ring_signal_limit_var = tk.StringVar(value="1")
         self.ring_var = tk.StringVar(value=CHOOSE_RING)
-        self.imbuing_running = False
-        self.imbuing_end_time = 0.0
-        self.imbuing_total_s = 0
-        self.imbuing_hours_var = tk.StringVar(value="0")
-        self.imbuing_remaining_var = tk.StringVar(value="0")
-        self.imbuing_seconds_var = tk.StringVar(value="0")
-        self.imbuing_var = tk.StringVar(value=CHOOSE_IMBUEMENT)
+        self.imbuing_timers = []
 
         self.interval_hours_var = tk.StringVar(value="0")
         self.interval_var = tk.StringVar(value="0")
         self.interval_seconds_var = tk.StringVar(value="0")
         self.signal_limit_var = tk.StringVar(value="1")
         self.volume_var = tk.IntVar(value=70)
-        self.sound_var = tk.StringVar(value=CHOOSE_SOUND)
-        self.amulet_sound_var = tk.StringVar(value=CHOOSE_SOUND)
-        self.ring_sound_var = tk.StringVar(value=CHOOSE_SOUND)
-        self.imbuing_sound_var = tk.StringVar(value=CHOOSE_SOUND)
+        self.sound_var = tk.StringVar(
+            value=self.saved_sound_settings.get("potion", CHOOSE_SOUND))
+        self.amulet_sound_var = tk.StringVar(
+            value=self.saved_sound_settings.get("amulet", CHOOSE_SOUND))
+        self.ring_sound_var = tk.StringVar(
+            value=self.saved_sound_settings.get("ring", CHOOSE_SOUND))
+        self.imbuing_sound_var = tk.StringVar(
+            value=self.saved_sound_settings.get("imbuing", CHOOSE_SOUND))
         self.potion_custom_edited = False
         self._setting = False  # True while a potion fills in the fields
 
@@ -725,6 +823,10 @@ class TimerApp:
         self.interval_seconds_var.trace_add("write", self.on_manual_edit)
         root.after(100, self.set_taskbar_icon)
         root.bind("<Destroy>", self.release_taskbar_icon, add="+")
+        for sound_var in (
+                self.sound_var, self.amulet_sound_var,
+                self.ring_sound_var, self.imbuing_sound_var):
+            sound_var.trace_add("write", self._save_sound_settings)
 
     def _equalize_timer_cards(self):
         self.root.update_idletasks()
@@ -734,19 +836,126 @@ class TimerApp:
             card.pack_propagate(False)
             card.configure(width=width, height=height)
 
-    def _reset_voice_warning_state(self, timer, duration):
+    def reset_all_presets(self):
+        if not messagebox.askyesno(
+                "Reset all presets",
+                "Stop all timers and clear their selected presets and times?",
+                parent=self.root):
+            return
+        self.potion_var.set(CUSTOM)
+        self.reset_potion_timer()
+        self.amulet_var.set(CHOOSE_AMULET)
+        self.reset_amulet_timer()
+        self.ring_var.set(CHOOSE_RING)
+        self.reset_ring_timer()
+        for timer in self.imbuing_timers:
+            timer["var"].set(CHOOSE_IMBUEMENT)
+            self.reset_imbuing_timer(timer)
+
+    def _sound_settings_path(self):
+        config_dir = os.environ.get("APPDATA")
+        if not config_dir:
+            config_dir = os.path.join(os.path.expanduser("~"), ".config")
+        return os.path.join(config_dir, "Tibia Timer", "settings.json")
+
+    def _sound_setting_options(self):
+        common_options = set(SOUND_PRESETS) | {CHOOSE_SOUND}
+        voiced_options = common_options | {VOICE_SOUND}
+        return {
+            "potion": common_options,
+            "amulet": voiced_options,
+            "ring": voiced_options,
+            "imbuing": voiced_options,
+        }
+
+    def _load_sound_settings(self):
+        path = self._sound_settings_path()
+        try:
+            with open(path, "r", encoding="utf-8") as settings_file:
+                saved = json.load(settings_file)
+        except FileNotFoundError:
+            return {}
+        except (OSError, json.JSONDecodeError) as exc:
+            messagebox.showwarning(
+                "Sound settings",
+                f"Could not load saved sound choices:\n{exc}",
+                parent=self.root)
+            return {}
+        if not isinstance(saved, dict):
+            messagebox.showwarning(
+                "Sound settings",
+                "Saved sound choices are invalid; using default sounds.",
+                parent=self.root)
+            return {}
+
+        valid = {}
+        invalid = []
+        for timer, options in self._sound_setting_options().items():
+            sound = saved.get(timer, CHOOSE_SOUND)
+            if isinstance(sound, str) and sound in options:
+                valid[timer] = sound
+            elif timer in saved:
+                invalid.append(timer)
+        if invalid:
+            messagebox.showwarning(
+                "Sound settings",
+                "Some saved sound choices are invalid and were ignored.",
+                parent=self.root)
+        return valid
+
+    def _save_sound_settings(self, *_):
+        settings = {
+            name: variable.get()
+            for name, variable in (
+                ("potion", self.sound_var),
+                ("amulet", self.amulet_sound_var),
+                ("ring", self.ring_sound_var),
+                ("imbuing", self.imbuing_sound_var),
+            )
+        }
+        directory = os.path.dirname(self._sound_settings_path())
+        temp_path = None
+        try:
+            os.makedirs(directory, exist_ok=True)
+            with tempfile.NamedTemporaryFile(
+                    mode="w", encoding="utf-8", dir=directory,
+                    prefix="settings-", suffix=".tmp",
+                    delete=False) as settings_file:
+                temp_path = settings_file.name
+                json.dump(settings, settings_file, indent=2)
+            os.replace(temp_path, self._sound_settings_path())
+        except OSError as exc:
+            if temp_path is not None:
+                try:
+                    os.remove(temp_path)
+                except FileNotFoundError:
+                    pass
+                except OSError:
+                    pass
+            messagebox.showwarning(
+                "Sound settings",
+                f"Could not save sound choices:\n{exc}",
+                parent=self.root)
+
+    def _reset_voice_warning_state(self, timer, duration, fired_state=None):
         skip_five_minute_potion_warning = (
             timer == "potion"
             and duration == POTION_NO_FIVE_MINUTE_WARNING_SECONDS)
-        self.voice_warning_fired[timer] = {
+        state = {
             threshold: (
                 duration <= threshold
                 or (skip_five_minute_potion_warning and threshold == 300))
             for threshold in VOICE_WARNING_FILES[timer]
         }
+        if fired_state is None:
+            self.voice_warning_fired[timer] = state
+        else:
+            fired_state.clear()
+            fired_state.update(state)
 
-    def _check_voice_warnings(self, timer, remaining):
-        fired = self.voice_warning_fired[timer]
+    def _check_voice_warnings(self, timer, remaining, fired_state=None):
+        fired = (self.voice_warning_fired[timer]
+                 if fired_state is None else fired_state)
         base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
         for threshold, filename in sorted(
                 VOICE_WARNING_FILES[timer].items(), reverse=True):
@@ -1318,58 +1527,51 @@ class TimerApp:
         card.pack(fill="x", pady=(8, 0))
         section_header(card, "Imbuing Timer")
 
-        selection = tk.Frame(card, bg=PANEL)
-        selection.pack(fill="x")
-        tk.Label(selection, text="Imbuement", bg=PANEL, fg=TEXT,
-                 font=(FONT, 9)).pack(side="left")
-        self.imbuing_icon_lbl = tk.Label(
-            selection, bg=PANEL,
-            image=self.imbuing_icons[self.imbuing_var.get()])
-        self.imbuing_icon_lbl.pack(side="left", padx=(8, 5))
-        option = tk.OptionMenu(
-            selection, self.imbuing_var, CHOOSE_IMBUEMENT, *IMBUEMENTS,
-            command=self.on_imbuement_selected)
-        option.config(bg=BTN, fg=TEXT, activebackground=BTN_HOVER,
-                      activeforeground=YELLOW, relief="raised", bd=2,
-                      highlightthickness=0, font=(FONT, 8, "bold"),
-                      width=max(map(len, [CHOOSE_IMBUEMENT] + list(IMBUEMENTS))),
-                      anchor="w", cursor="hand2")
-        option["menu"].config(bg=PANEL, fg=TEXT, activebackground=BTN,
-                              activeforeground=YELLOW, font=(FONT, 8), bd=1)
-        for index, label in enumerate([CHOOSE_IMBUEMENT] + list(IMBUEMENTS)):
-            option["menu"].entryconfigure(
-                index, image=self.imbuing_icons[label], compound="left")
-        option.pack(side="left", padx=(5, 0))
-        self.imbuing_var.trace_add("write", self.update_imbuing_icon)
-
-        self._build_time_fields(
-            card, "Time remaining", self.imbuing_hours_var,
-            self.imbuing_remaining_var, self.imbuing_seconds_var,
-            self.apply_imbuing_remaining)
         self._build_sound_row(card, self.imbuing_sound_var, "imbuing")
 
-        self.imbuing_clock = tk.Label(
-            card, text="--:--:--", bg=PANEL, fg=YELLOW,
-            font=(FONT, 18, "bold"))
-        self.imbuing_clock.pack(pady=(5, 0))
-        self.imbuing_status = tk.Label(
-            card, text="Choose an imbuement or enter a custom time",
-            bg=PANEL, fg=MUTED, font=(FONT, 8), wraplength=320,
-            justify="center")
-        self.imbuing_status.pack(pady=(2, 0))
-        self.imbuing_bar, self.imbuing_bar_fill = self._make_bar(card)
-        for variable in (
-                self.imbuing_hours_var,
-                self.imbuing_remaining_var,
-                self.imbuing_seconds_var):
-            variable.trace_add("write", self.update_imbuing_preview)
+        list_container = tk.Frame(card, bg=PANEL)
+        list_container.pack(fill="both", expand=True, pady=(5, 0))
+        self.imbuing_canvas = tk.Canvas(
+            list_container, height=270, bg=PANEL, highlightthickness=0,
+            bd=0)
+        scrollbar = PixelScrollbar(
+            list_container, command=self.imbuing_canvas.yview)
+        self.imbuing_canvas.configure(yscrollcommand=scrollbar.set)
+        self.imbuing_canvas.pack(side="left", fill="both", expand=True)
+        self.imbuing_scrollbar = scrollbar
+        self.imbuing_rows_frame = tk.Frame(self.imbuing_canvas, bg=PANEL)
+        self.imbuing_rows_window = self.imbuing_canvas.create_window(
+            (0, 0), window=self.imbuing_rows_frame, anchor="nw")
+        self.imbuing_rows_frame.bind(
+            "<Configure>",
+            lambda _event: self.imbuing_canvas.configure(
+                scrollregion=self.imbuing_canvas.bbox("all")))
+        self.imbuing_canvas.bind(
+            "<Configure>",
+            lambda event: self.imbuing_canvas.itemconfigure(
+                self.imbuing_rows_window, width=event.width))
 
-        buttons = tk.Frame(card, bg=PANEL)
-        buttons.pack(side="bottom", fill="x", pady=(5, 0))
-        self.imbuing_start_btn = BevelButton(
-            buttons, "Start imbuing timer", self.toggle_imbuing_timer,
-            fg=GREEN_TXT)
-        self.imbuing_start_btn.pack(fill="x")
+        self.imbuing_empty_button = BevelButton(
+            self.imbuing_canvas, "Add imbuement",
+            self.add_imbuing_timer, fg=YELLOW)
+        self.imbuing_empty_button.place(
+            relx=0.5, rely=0.5, anchor="center")
+
+        self.imbuing_actions = tk.Frame(card, bg=PANEL, height=34)
+        self.imbuing_actions.pack(fill="x", pady=(5, 0))
+        self.imbuing_actions.pack_propagate(False)
+        self.imbuing_add_button = BevelButton(
+            self.imbuing_actions, "Add imbuement",
+            self.add_imbuing_timer, fg=YELLOW)
+        self.imbuing_start_all_button = BevelButton(
+            self.imbuing_actions, "Start all timers",
+            self.start_all_imbuing_timers, fg=GREEN_TXT)
+        self.imbuing_add_button.pack(
+            side="left", fill="x", expand=True, padx=(0, 3))
+        self.imbuing_start_all_button.pack(
+            side="left", fill="x", expand=True, padx=(3, 0))
+        self.imbuing_add_button.pack_forget()
+        self.imbuing_start_all_button.pack_forget()
 
     def _build_volume_section(self, parent):
         card = inset(parent, padx=8, pady=6)
@@ -1386,6 +1588,9 @@ class TimerApp:
         self.vol_lbl = tk.Label(row, text="70%", width=5, bg=PANEL, fg=YELLOW,
                                 font=(FONT, 9, "bold"))
         self.vol_lbl.pack(side="left")
+        BevelButton(
+            card, "Reset all presets", self.reset_all_presets, fg=RED_TXT
+        ).pack(fill="x", pady=(5, 0))
         tk.Label(
             card, text="Created by Macduff © 2026",
             bg=PANEL, fg=MUTED, font=(FONT, 8),
@@ -1578,144 +1783,288 @@ class TimerApp:
                      hp_color(fraction))
         self.root.after(200, self.tick_ring_timer)
 
-    def on_imbuement_selected(self, label):
-        """Load the selected imbuement duration into the time fields."""
+    def add_imbuing_timer(self):
+        timer = {
+            "running": False,
+            "end_time": 0.0,
+            "total_s": 0,
+            "hours_var": tk.StringVar(value="0"),
+            "remaining_var": tk.StringVar(value="0"),
+            "seconds_var": tk.StringVar(value="0"),
+            "var": tk.StringVar(value=CHOOSE_IMBUEMENT),
+            "warning_fired": {
+                threshold: True
+                for threshold in VOICE_WARNING_FILES["imbuing"]
+            },
+        }
+        self.imbuing_timers.append(timer)
+        if len(self.imbuing_timers) == 1:
+            self.imbuing_empty_button.place_forget()
+            self.imbuing_scrollbar.pack(side="right", fill="y")
+            self.imbuing_add_button.pack(
+                side="left", fill="x", expand=True, padx=(0, 3))
+            self.imbuing_start_all_button.pack(
+                side="left", fill="x", expand=True, padx=(3, 0))
+
+        row = tk.Frame(
+            self.imbuing_rows_frame, bg=PANEL, bd=2, relief="ridge",
+            padx=6, pady=4)
+        row.pack(fill="x", pady=(0, 5))
+        timer["row"] = row
+
+        selection = tk.Frame(row, bg=PANEL)
+        selection.pack(fill="x")
+        tk.Label(selection, text="Imbuement", bg=PANEL, fg=TEXT,
+                 font=(FONT, 9)).pack(side="left")
+        timer["icon_lbl"] = tk.Label(
+            selection, bg=PANEL,
+            image=self.imbuing_icons[CHOOSE_IMBUEMENT])
+        timer["icon_lbl"].pack(side="left", padx=(8, 5))
+        option = tk.OptionMenu(
+            selection, timer["var"], CHOOSE_IMBUEMENT, *IMBUEMENTS,
+            command=lambda label, item=timer:
+                self.on_imbuement_selected(label, item))
+        option.config(
+            bg=BTN, fg=TEXT, activebackground=BTN_HOVER,
+            activeforeground=YELLOW, relief="raised", bd=2,
+            highlightthickness=0, font=(FONT, 8, "bold"),
+            width=max(map(len, [CHOOSE_IMBUEMENT] + list(IMBUEMENTS))),
+            anchor="w", cursor="hand2")
+        option["menu"].config(
+            bg=PANEL, fg=TEXT, activebackground=BTN,
+            activeforeground=YELLOW, font=(FONT, 8), bd=1)
+        for index, label in enumerate([CHOOSE_IMBUEMENT] + list(IMBUEMENTS)):
+            option["menu"].entryconfigure(
+                index, image=self.imbuing_icons[label], compound="left")
+        option.pack(side="left", padx=(5, 0))
+        timer["remove_btn"] = BevelButton(
+            selection, "Remove",
+            lambda item=timer: self.remove_imbuing_timer(item),
+            fg=RED_TXT)
+        timer["remove_btn"].pack(side="right", padx=(4, 0))
+
+        timer["var"].trace_add(
+            "write",
+            lambda *_args, item=timer: self.update_imbuing_icon(item))
+        self._build_time_fields(
+            row, "Time remaining", timer["hours_var"],
+            timer["remaining_var"], timer["seconds_var"],
+            lambda item=timer: self.apply_imbuing_remaining(item))
+
+        info = tk.Frame(row, bg=PANEL)
+        info.pack(fill="x", pady=(3, 0))
+        timer["clock"] = tk.Label(
+            info, text="--:--:--", bg=PANEL, fg=YELLOW,
+            font=(FONT, 15, "bold"))
+        timer["clock"].pack(side="left")
+        timer["status"] = tk.Label(
+            info, text="Choose an imbuement or enter a custom time",
+            bg=PANEL, fg=MUTED, font=(FONT, 8), wraplength=220,
+            justify="left")
+        timer["status"].pack(side="left", fill="x", expand=True, padx=(8, 4))
+        timer["start_btn"] = BevelButton(
+            info, "Start", lambda item=timer:
+                self.toggle_imbuing_timer(item), fg=GREEN_TXT)
+        timer["start_btn"].pack(side="right")
+        timer["bar"], timer["bar_fill"] = self._make_bar(row)
+
+        for variable in (
+                timer["hours_var"], timer["remaining_var"],
+                timer["seconds_var"]):
+            variable.trace_add(
+                "write",
+                lambda *_args, item=timer:
+                    self.update_imbuing_preview(item))
+        self._update_imbuing_remove_buttons()
+        self.root.after_idle(
+            lambda: self.imbuing_canvas.yview_moveto(1.0))
+
+    def start_all_imbuing_timers(self):
+        timers_to_start = []
+        for index, timer in enumerate(self.imbuing_timers, start=1):
+            if timer["running"]:
+                continue
+            try:
+                remaining = self._read_imbuing_remaining(timer)
+            except ValueError:
+                messagebox.showerror(
+                    "Error",
+                    f"Enter valid hours, minutes, and seconds in imbuing timer {index}.",
+                    parent=self.root)
+                return
+            if remaining > 0:
+                timers_to_start.append(timer)
+
+        if not timers_to_start:
+            messagebox.showinfo(
+                "Imbuing timers",
+                "There are no stopped imbuing timers with time set to start.",
+                parent=self.root)
+            return
+        for timer in timers_to_start:
+            self.start_imbuing_timer(timer)
+
+    def _update_imbuing_remove_buttons(self):
+        for timer in self.imbuing_timers:
+            timer["remove_btn"].configure(text="Remove")
+
+    def remove_imbuing_timer(self, timer):
+        if timer not in self.imbuing_timers:
+            return
+        timer["running"] = False
+        self.imbuing_timers.remove(timer)
+        timer["row"].destroy()
+        if not self.imbuing_timers:
+            self.imbuing_add_button.pack_forget()
+            self.imbuing_start_all_button.pack_forget()
+            self.imbuing_scrollbar.pack_forget()
+            self.imbuing_empty_button.place(
+                relx=0.5, rely=0.5, anchor="center")
+        self._update_imbuing_remove_buttons()
+
+    def on_imbuement_selected(self, label, timer):
+        """Load the selected imbuement duration into this timer's fields."""
         if label == CHOOSE_IMBUEMENT:
-            self.reset_imbuing_timer()
+            self.reset_imbuing_timer(timer)
             return
         name, hours = IMBUEMENTS[label]
         total_seconds = hours * 3600
         set_duration_fields(
-            total_seconds, self.imbuing_hours_var,
-            self.imbuing_remaining_var, self.imbuing_seconds_var)
-        if self.imbuing_running:
-            self.apply_imbuing_remaining()
+            total_seconds, timer["hours_var"],
+            timer["remaining_var"], timer["seconds_var"])
+        if timer["running"]:
+            self.apply_imbuing_remaining(timer)
         else:
-            self.imbuing_total_s = total_seconds
-            self.imbuing_clock.config(text=fmt(total_seconds))
-            self.imbuing_status.config(
+            timer["total_s"] = total_seconds
+            timer["clock"].config(text=fmt(total_seconds))
+            timer["status"].config(
                 text=f"{name} - edit the remaining time of your imbuing")
-            self.set_bar(self.imbuing_bar, self.imbuing_bar_fill, 1, hp_color(1))
+            self.set_bar(timer["bar"], timer["bar_fill"], 1, hp_color(1))
 
-    def reset_imbuing_timer(self):
-        self.imbuing_running = False
-        self.imbuing_end_time = 0.0
-        self.imbuing_total_s = 0
-        self.imbuing_start_btn.restyle("Start imbuing timer", GREEN_TXT)
+    def reset_imbuing_timer(self, timer):
+        timer["running"] = False
+        timer["end_time"] = 0.0
+        timer["total_s"] = 0
+        timer["start_btn"].restyle("Start", GREEN_TXT)
         set_duration_fields(
-            0, self.imbuing_hours_var,
-            self.imbuing_remaining_var, self.imbuing_seconds_var)
-        self.imbuing_clock.config(text="--:--:--")
-        self.imbuing_status.config(
+            0, timer["hours_var"], timer["remaining_var"],
+            timer["seconds_var"])
+        timer["clock"].config(text="--:--:--")
+        timer["status"].config(
             text="Choose an imbuement or enter a custom time")
-        self.set_bar(self.imbuing_bar, self.imbuing_bar_fill, 0, "#00bc00")
+        self.set_bar(timer["bar"], timer["bar_fill"], 0, "#00bc00")
 
-    def update_imbuing_icon(self, *_):
-        image = self.imbuing_icons.get(self.imbuing_var.get())
+    def update_imbuing_icon(self, timer, *_):
+        image = self.imbuing_icons.get(timer["var"].get())
         if image is not None:
-            self.imbuing_icon_lbl.configure(image=image)
+            timer["icon_lbl"].configure(image=image)
 
-    def update_imbuing_preview(self, *_):
+    def update_imbuing_preview(self, timer, *_):
         try:
-            remaining = self._read_imbuing_remaining()
+            remaining = self._read_imbuing_remaining(timer)
         except ValueError:
             return
         self._preview_timer_fields(
-            self.imbuing_running, remaining, self.imbuing_clock,
-            self.imbuing_status, self.imbuing_bar, self.imbuing_bar_fill,
+            timer["running"], remaining, timer["clock"],
+            timer["status"], timer["bar"], timer["bar_fill"],
             "Choose an imbuement or enter a custom time")
 
-    def toggle_imbuing_timer(self):
-        if self.imbuing_running:
-            self.stop_imbuing_timer()
+    def toggle_imbuing_timer(self, timer):
+        if timer["running"]:
+            self.stop_imbuing_timer(timer)
         else:
-            self.start_imbuing_timer()
+            self.start_imbuing_timer(timer)
 
-    def _read_imbuing_remaining(self):
+    def _read_imbuing_remaining(self, timer):
         return read_duration_fields(
-            self.imbuing_hours_var, self.imbuing_remaining_var,
-            self.imbuing_seconds_var)
+            timer["hours_var"], timer["remaining_var"],
+            timer["seconds_var"])
 
-    def start_imbuing_timer(self):
+    def start_imbuing_timer(self, timer):
         try:
-            remaining = self._read_imbuing_remaining()
+            remaining = self._read_imbuing_remaining(timer)
         except ValueError:
             messagebox.showerror("Error", "Enter valid hours, minutes, and seconds.")
             return
         if remaining <= 0:
             messagebox.showerror("Error", "The remaining time must be greater than zero.")
             return
-        self.imbuing_running = True
-        self.imbuing_total_s = remaining
-        self.imbuing_end_time = time.monotonic() + remaining
-        self._reset_voice_warning_state("imbuing", remaining)
-        self.imbuing_start_btn.restyle("Stop imbuing timer", RED_TXT)
-        self.imbuing_status.config(text="Imbuing timer running")
-        self.tick_imbuing_timer()
+        timer["running"] = True
+        timer["total_s"] = remaining
+        timer["end_time"] = time.monotonic() + remaining
+        self._reset_voice_warning_state(
+            "imbuing", remaining, timer["warning_fired"])
+        timer["start_btn"].restyle("Stop", RED_TXT)
+        timer["status"].config(text="Imbuing timer running")
+        self.tick_imbuing_timer(timer)
 
-    def stop_imbuing_timer(self):
-        remaining = max(0, math.ceil(self.imbuing_end_time - time.monotonic()))
-        self.imbuing_running = False
-        self.imbuing_start_btn.restyle("Start imbuing timer", GREEN_TXT)
+    def stop_imbuing_timer(self, timer):
+        remaining = max(0, math.ceil(timer["end_time"] - time.monotonic()))
+        timer["running"] = False
+        timer["start_btn"].restyle("Start", GREEN_TXT)
         set_duration_fields(
-            remaining, self.imbuing_hours_var,
-            self.imbuing_remaining_var, self.imbuing_seconds_var)
-        self.imbuing_clock.config(text=fmt(remaining))
-        self.imbuing_status.config(text="Imbuing timer stopped")
-        fraction = remaining / self.imbuing_total_s if self.imbuing_total_s else 0
-        self.set_bar(self.imbuing_bar, self.imbuing_bar_fill, fraction,
+            remaining, timer["hours_var"], timer["remaining_var"],
+            timer["seconds_var"])
+        timer["clock"].config(text=fmt(remaining))
+        timer["status"].config(text="Imbuing timer stopped")
+        fraction = remaining / timer["total_s"] if timer["total_s"] else 0
+        self.set_bar(timer["bar"], timer["bar_fill"], fraction,
                      hp_color(fraction))
 
-    def apply_imbuing_remaining(self):
+    def apply_imbuing_remaining(self, timer):
         try:
-            remaining = self._read_imbuing_remaining()
+            remaining = self._read_imbuing_remaining(timer)
         except ValueError:
             messagebox.showerror(
                 "Error", "Enter valid hours, minutes, and seconds.")
             return
-        self.imbuing_clock.config(text=fmt(remaining))
+        timer["clock"].config(text=fmt(remaining))
         if remaining == 0:
-            if self.imbuing_running:
-                self.finish_imbuing_timer()
+            if timer["running"]:
+                self.finish_imbuing_timer(timer)
             else:
-                self.imbuing_status.config(text="Ready")
-                self.set_bar(self.imbuing_bar, self.imbuing_bar_fill, 0,
-                             "#00bc00")
+                timer["status"].config(text="Ready")
+                self.set_bar(timer["bar"], timer["bar_fill"], 0, "#00bc00")
             return
-        self.imbuing_total_s = remaining
-        if self.imbuing_running:
-            self.imbuing_end_time = time.monotonic() + remaining
-            self._reset_voice_warning_state("imbuing", remaining)
-            self.imbuing_status.config(text="Imbuing timer adjusted")
+        timer["total_s"] = remaining
+        if timer["running"]:
+            timer["end_time"] = time.monotonic() + remaining
+            self._reset_voice_warning_state(
+                "imbuing", remaining, timer["warning_fired"])
+            timer["status"].config(text="Imbuing timer adjusted")
         else:
-            self.imbuing_status.config(text="Ready — remaining time set")
-        self.set_bar(self.imbuing_bar, self.imbuing_bar_fill, 1, hp_color(1))
+            timer["status"].config(text="Ready — remaining time set")
+        self.set_bar(timer["bar"], timer["bar_fill"], 1, hp_color(1))
 
-    def finish_imbuing_timer(self):
-        self.imbuing_running = False
-        self.imbuing_start_btn.restyle("Start imbuing timer", GREEN_TXT)
-        self.imbuing_clock.config(text="00:00:00")
+    def finish_imbuing_timer(self, timer):
+        timer["running"] = False
+        timer["start_btn"].restyle("Start", GREEN_TXT)
+        timer["clock"].config(text="00:00:00")
         set_duration_fields(
-            0, self.imbuing_hours_var,
-            self.imbuing_remaining_var, self.imbuing_seconds_var)
-        self.imbuing_status.config(text="Imbuement time expired")
-        self.set_bar(self.imbuing_bar, self.imbuing_bar_fill, 0, "#00bc00")
+            0, timer["hours_var"], timer["remaining_var"],
+            timer["seconds_var"])
+        timer["status"].config(text="Imbuement time expired")
+        self.set_bar(timer["bar"], timer["bar_fill"], 0, "#00bc00")
+        if self.imbuing_sound_var.get() != VOICE_SOUND:
+            self.play_selected_sound(
+                self.imbuing_sound_var, times=1, voice_event="imbuing")
         self._play_timer_finish_sound("imbuing")
 
-    def tick_imbuing_timer(self):
-        if not self.imbuing_running:
+    def tick_imbuing_timer(self, timer):
+        if not timer["running"]:
             return
-        remaining = self.imbuing_end_time - time.monotonic()
+        remaining = timer["end_time"] - time.monotonic()
         if remaining <= 0:
-            self.finish_imbuing_timer()
+            self.finish_imbuing_timer(timer)
             return
-        self._check_voice_warnings("imbuing", remaining)
+        self._check_voice_warnings(
+            "imbuing", remaining, timer["warning_fired"])
         seconds_left = math.ceil(remaining)
-        self.imbuing_clock.config(text=fmt(seconds_left))
-        fraction = remaining / self.imbuing_total_s
-        self.set_bar(self.imbuing_bar, self.imbuing_bar_fill, fraction,
+        timer["clock"].config(text=fmt(seconds_left))
+        fraction = remaining / timer["total_s"]
+        self.set_bar(timer["bar"], timer["bar_fill"], fraction,
                      hp_color(fraction))
-        self.root.after(200, self.tick_imbuing_timer)
+        self.root.after(200, lambda item=timer: self.tick_imbuing_timer(item))
 
     def update_potion_icon(self, *_):
         img = self.potion_icons.get(self.potion_var.get())
