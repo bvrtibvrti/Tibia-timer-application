@@ -39,7 +39,7 @@ RED_TXT = "#e05b4f"
 GREEN_TXT = "#73c94a"
 
 FONT = "Courier New"
-APP_VERSION = "v1.3.6"
+APP_VERSION = "v1.3.13"
 APP_SIZE_SCALES = {
     "Small": 0.75,
 }
@@ -107,6 +107,7 @@ CUSTOM = "Choose your potion"
 CHOOSE_AMULET = "Choose your amulet"
 CHOOSE_RING = "Choose your ring"
 CHOOSE_IMBUEMENT = "Choose your imbuement"
+MULTIPLE_IMBUEMENT = "Multiple imbuement"
 CHOOSE_SOUND = "Choose your sound"
 _POTION_MINUTES = [
     ("Berserk Potion", 10),
@@ -759,7 +760,6 @@ class TimerApp:
         self.amulet_hours_var = tk.StringVar(value="0")
         self.amulet_remaining_var = tk.StringVar(value="0")
         self.amulet_seconds_var = tk.StringVar(value="0")
-        self.amulet_signal_limit_var = tk.StringVar(value="1")
         self.amulet_var = tk.StringVar(value=CHOOSE_AMULET)
         self.ring_running = False
         self.ring_end_time = 0.0
@@ -770,9 +770,9 @@ class TimerApp:
         self.ring_hours_var = tk.StringVar(value="0")
         self.ring_remaining_var = tk.StringVar(value="0")
         self.ring_seconds_var = tk.StringVar(value="0")
-        self.ring_signal_limit_var = tk.StringVar(value="1")
         self.ring_var = tk.StringVar(value=CHOOSE_RING)
         self.imbuing_timers = []
+        self.imbuing_group_alerts = {}
 
         self.interval_hours_var = tk.StringVar(value="0")
         self.interval_var = tk.StringVar(value="0")
@@ -782,11 +782,11 @@ class TimerApp:
         self.sound_var = tk.StringVar(
             value=self.saved_settings.get("potion", CHOOSE_SOUND))
         self.amulet_sound_var = tk.StringVar(
-            value=self.saved_settings.get("amulet", CHOOSE_SOUND))
+            value=CHOOSE_SOUND)
         self.ring_sound_var = tk.StringVar(
-            value=self.saved_settings.get("ring", CHOOSE_SOUND))
+            value=CHOOSE_SOUND)
         self.imbuing_sound_var = tk.StringVar(
-            value=self.saved_settings.get("imbuing", CHOOSE_SOUND))
+            value=CHOOSE_SOUND)
         self.show_welcome_popup_var = tk.BooleanVar(
             value=self.saved_settings.get("show_welcome_popup", True))
         self.potion_custom_edited = False
@@ -936,10 +936,7 @@ class TimerApp:
         self.interval_seconds_var.trace_add("write", self.on_manual_edit)
         root.after(100, self.set_taskbar_icon)
         root.bind("<Destroy>", self.release_taskbar_icon, add="+")
-        for sound_var in (
-                self.sound_var, self.amulet_sound_var,
-                self.ring_sound_var, self.imbuing_sound_var):
-            sound_var.trace_add("write", self._save_settings)
+        self.sound_var.trace_add("write", self._save_settings)
         self.theme_var.trace_add("write", self._save_settings)
         root.after_idle(self._center_window)
         root.after(100, self._center_window)
@@ -1064,8 +1061,9 @@ class TimerApp:
             "start the timer. Editing time while running adjusts the countdown "
             "automatically.\n\n"
             "Imbuing: add an imbuement, select its duration, and start it. "
-            "Use Add imbuement for several timers and Start all timers to start "
-            "all of them.\n\n"
+            "Use Add imbuement for several timers and Start all imbement timers "
+            "to start all of them. The global Start all timers button starts "
+            "every configured timer.\n\n"
             "Reset all presets stops all timers, resets their values and sound "
             "choices, and removes every Imbuing row."
         )
@@ -1225,10 +1223,7 @@ class TimerApp:
         self.reset_amulet_timer()
         self.ring_var.set(CHOOSE_RING)
         self.reset_ring_timer()
-        for sound_var in (
-                self.sound_var, self.amulet_sound_var,
-                self.ring_sound_var, self.imbuing_sound_var):
-            sound_var.set(CHOOSE_SOUND)
+        self.sound_var.set(CHOOSE_SOUND)
         for timer in tuple(self.imbuing_timers):
             self.remove_imbuing_timer(timer)
 
@@ -1242,15 +1237,12 @@ class TimerApp:
         sound_options = set(SOUND_PRESETS) | {CHOOSE_SOUND}
         return {
             "potion": sound_options,
-            "amulet": sound_options,
-            "ring": sound_options,
-            "imbuing": sound_options,
         }
 
     def _load_settings(self):
         path = self._settings_path()
         try:
-            with open(path, "r", encoding="utf-8") as settings_file:
+            with open(path, "r", encoding="utf-8-sig") as settings_file:
                 saved = json.load(settings_file)
         except FileNotFoundError:
             return {}
@@ -1301,9 +1293,6 @@ class TimerApp:
             name: variable.get()
             for name, variable in (
                 ("potion", self.sound_var),
-                ("amulet", self.amulet_sound_var),
-                ("ring", self.ring_sound_var),
-                ("imbuing", self.imbuing_sound_var),
                 ("show_welcome_popup", self.show_welcome_popup_var),
                 ("theme", self.theme_var),
             )
@@ -1652,19 +1641,14 @@ class TimerApp:
         option.pack(side="left", padx=(5, 0))
         self.amulet_var.trace_add("write", self.update_amulet_icon)
 
-        self.amulet_end_after_frame = self._build_time_fields(
+        self._build_time_fields(
             card, "Time remaining", self.amulet_hours_var,
-            self.amulet_remaining_var, self.amulet_seconds_var,
-            self.amulet_signal_limit_var)
-        self._update_end_after_visibility(
-            self.amulet_end_after_frame, self.amulet_signal_limit_var, 0)
+            self.amulet_remaining_var, self.amulet_seconds_var)
         for variable in (
                 self.amulet_hours_var,
                 self.amulet_remaining_var,
                 self.amulet_seconds_var):
             variable.trace_add("write", self.update_amulet_end_after_visibility)
-        self._build_sound_row(card, self.amulet_sound_var, "amulet")
-
         initial_amulet = AMULETS.get(self.amulet_var.get())
         initial_time = fmt(initial_amulet[1] * 60) if initial_amulet else "--:--:--"
         self.amulet_clock = tk.Label(
@@ -1696,10 +1680,6 @@ class TimerApp:
         set_duration_fields(
             remaining, self.amulet_hours_var,
             self.amulet_remaining_var, self.amulet_seconds_var)
-        self._update_end_after_visibility(
-            self.amulet_end_after_frame,
-            self.amulet_signal_limit_var,
-            remaining)
         if self.amulet_running:
             self.apply_amulet_remaining()
         else:
@@ -1717,10 +1697,6 @@ class TimerApp:
         if self.amulet_running:
             self.apply_amulet_remaining()
             return
-        self._update_end_after_visibility(
-            self.amulet_end_after_frame,
-            self.amulet_signal_limit_var,
-            remaining)
         self._preview_timer_fields(
             self.amulet_running, remaining, self.amulet_clock,
             self.amulet_status, self.amulet_bar, self.amulet_bar_fill,
@@ -1733,8 +1709,6 @@ class TimerApp:
         self.amulet_preset_s = 0
         self.amulet_fired = 0
         self.amulet_signal_limit = 1
-        self._update_end_after_visibility(
-            self.amulet_end_after_frame, self.amulet_signal_limit_var, 0)
         self.amulet_start_btn.restyle("Start amulet timer", GREEN_TXT)
         set_duration_fields(
             0, self.amulet_hours_var,
@@ -1762,22 +1736,14 @@ class TimerApp:
     def start_amulet_timer(self):
         try:
             remaining = self._read_amulet_remaining()
-            self._update_end_after_visibility(
-                self.amulet_end_after_frame,
-                self.amulet_signal_limit_var,
-                remaining)
-            signal_limit = int(self.amulet_signal_limit_var.get())
         except ValueError:
             messagebox.showerror(
-                "Error", "Enter valid hours, minutes, seconds, and signal limit.")
+                "Error", "Enter valid hours, minutes, and seconds.")
             return
         if remaining <= 0:
             messagebox.showerror("Error", "The remaining time must be greater than zero.")
             return
-        if signal_limit < 0:
-            messagebox.showerror("Error", "The signal limit must be non-negative.")
-            return
-        self.amulet_signal_limit = signal_limit
+        self.amulet_signal_limit = 1
         self.amulet_fired = 0
         self.amulet_running = True
         self.amulet_total_s = remaining
@@ -1807,19 +1773,7 @@ class TimerApp:
             messagebox.showerror(
                 "Error", "Enter valid hours, minutes, and seconds.")
             return
-        self._update_end_after_visibility(
-            self.amulet_end_after_frame,
-            self.amulet_signal_limit_var,
-            remaining)
-        try:
-            signal_limit = int(self.amulet_signal_limit_var.get())
-        except ValueError:
-            messagebox.showerror("Error", "Enter a valid signal limit.")
-            return
-        if signal_limit < 0:
-            messagebox.showerror("Error", "The signal limit must be non-negative.")
-            return
-        self.amulet_signal_limit = signal_limit
+        self.amulet_signal_limit = 1
         self.amulet_clock.config(text=fmt(remaining))
         if remaining == 0:
             if self.amulet_running:
@@ -1905,19 +1859,14 @@ class TimerApp:
         option.pack(side="left", padx=(5, 0))
         self.ring_var.trace_add("write", self.update_ring_icon)
 
-        self.ring_end_after_frame = self._build_time_fields(
+        self._build_time_fields(
             card, "Time remaining", self.ring_hours_var,
-            self.ring_remaining_var, self.ring_seconds_var,
-            self.ring_signal_limit_var)
-        self._update_end_after_visibility(
-            self.ring_end_after_frame, self.ring_signal_limit_var, 0)
+            self.ring_remaining_var, self.ring_seconds_var)
         for variable in (
                 self.ring_hours_var,
                 self.ring_remaining_var,
                 self.ring_seconds_var):
             variable.trace_add("write", self.update_ring_end_after_visibility)
-        self._build_sound_row(card, self.ring_sound_var, "ring")
-
         self.ring_clock = tk.Label(
             card, text="--:--:--", bg=PANEL, fg=YELLOW,
             font=(FONT, 18, "bold"))
@@ -1940,8 +1889,6 @@ class TimerApp:
         self.imbuing_card = card
         card.pack(fill="x", pady=(8, 0))
         section_header(card, "Imbuing Timer")
-
-        self._build_sound_row(card, self.imbuing_sound_var, "imbuing")
 
         list_container = tk.Frame(card, bg=PANEL)
         list_container.pack(fill="both", expand=True, pady=(5, 0))
@@ -1980,7 +1927,7 @@ class TimerApp:
             self.imbuing_actions, "Add imbuement",
             self.add_imbuing_timer, fg=YELLOW)
         self.imbuing_start_all_button = BevelButton(
-            self.imbuing_actions, "Start all timers",
+            self.imbuing_actions, "Start all imbuement timers",
             self.start_all_imbuing_timers, fg=GREEN_TXT)
         self.imbuing_add_button.pack(
             side="left", fill="x", expand=True, padx=(0, 3))
@@ -1992,7 +1939,10 @@ class TimerApp:
     def _build_volume_section(self, parent):
         card = inset(parent, padx=8, pady=6)
         card.pack(fill="x", pady=(4, 0))
-        section_header(card, "Volume")
+        BevelButton(
+            card, "Start all timers",
+            self.start_all_timers, fg=GREEN_TXT
+        ).pack(fill="x", pady=(0, 5))
         row = tk.Frame(card, bg=PANEL)
         row.pack(fill="x")
         tk.Label(row, text="Alert volume (all timers)", bg=PANEL, fg=TEXT,
@@ -2021,10 +1971,6 @@ class TimerApp:
         set_duration_fields(
             total_seconds, self.ring_hours_var,
             self.ring_remaining_var, self.ring_seconds_var)
-        self._update_end_after_visibility(
-            self.ring_end_after_frame,
-            self.ring_signal_limit_var,
-            total_seconds)
         if self.ring_running:
             self.apply_ring_remaining()
         else:
@@ -2042,10 +1988,6 @@ class TimerApp:
         if self.ring_running:
             self.apply_ring_remaining()
             return
-        self._update_end_after_visibility(
-            self.ring_end_after_frame,
-            self.ring_signal_limit_var,
-            remaining)
         self._preview_timer_fields(
             self.ring_running, remaining, self.ring_clock,
             self.ring_status, self.ring_bar, self.ring_bar_fill,
@@ -2058,8 +2000,6 @@ class TimerApp:
         self.ring_preset_s = 0
         self.ring_fired = 0
         self.ring_signal_limit = 1
-        self._update_end_after_visibility(
-            self.ring_end_after_frame, self.ring_signal_limit_var, 0)
         self.ring_start_btn.restyle("Start ring timer", GREEN_TXT)
         set_duration_fields(
             0, self.ring_hours_var,
@@ -2087,22 +2027,14 @@ class TimerApp:
     def start_ring_timer(self):
         try:
             remaining = self._read_ring_remaining()
-            self._update_end_after_visibility(
-                self.ring_end_after_frame,
-                self.ring_signal_limit_var,
-                remaining)
-            signal_limit = int(self.ring_signal_limit_var.get())
         except ValueError:
             messagebox.showerror(
-                "Error", "Enter valid hours, minutes, seconds, and signal limit.")
+                "Error", "Enter valid hours, minutes, and seconds.")
             return
         if remaining <= 0:
             messagebox.showerror("Error", "The remaining time must be greater than zero.")
             return
-        if signal_limit < 0:
-            messagebox.showerror("Error", "The signal limit must be non-negative.")
-            return
-        self.ring_signal_limit = signal_limit
+        self.ring_signal_limit = 1
         self.ring_fired = 0
         self.ring_running = True
         self.ring_total_s = remaining
@@ -2132,19 +2064,7 @@ class TimerApp:
             messagebox.showerror(
                 "Error", "Enter valid hours, minutes, and seconds.")
             return
-        self._update_end_after_visibility(
-            self.ring_end_after_frame,
-            self.ring_signal_limit_var,
-            remaining)
-        try:
-            signal_limit = int(self.ring_signal_limit_var.get())
-        except ValueError:
-            messagebox.showerror("Error", "Enter a valid signal limit.")
-            return
-        if signal_limit < 0:
-            messagebox.showerror("Error", "The signal limit must be non-negative.")
-            return
-        self.ring_signal_limit = signal_limit
+        self.ring_signal_limit = 1
         self.ring_clock.config(text=fmt(remaining))
         if remaining == 0:
             if self.ring_running:
@@ -2209,6 +2129,7 @@ class TimerApp:
             "remaining_var": tk.StringVar(value="0"),
             "seconds_var": tk.StringVar(value="0"),
             "var": tk.StringVar(value=CHOOSE_IMBUEMENT),
+            "multiple": False,
             "warning_fired": {
                 threshold: True
                 for threshold in VOICE_WARNING_FILES["imbuing"]
@@ -2238,21 +2159,25 @@ class TimerApp:
             image=self.imbuing_icons[CHOOSE_IMBUEMENT])
         timer["icon_lbl"].pack(side="left", padx=(8, 5))
         option = tk.OptionMenu(
-            selection, timer["var"], CHOOSE_IMBUEMENT, *IMBUEMENTS,
+            selection, timer["var"], CHOOSE_IMBUEMENT,
+            MULTIPLE_IMBUEMENT, *IMBUEMENTS,
             command=lambda label, item=timer:
                 self.on_imbuement_selected(label, item))
         option.config(
             bg=BTN, fg=TEXT, activebackground=BTN_HOVER,
             activeforeground=YELLOW, relief="raised", bd=2,
             highlightthickness=0, font=(FONT, 8, "bold"),
-            width=max(map(len, [CHOOSE_IMBUEMENT] + list(IMBUEMENTS))),
+            width=max(map(len, [
+                CHOOSE_IMBUEMENT, MULTIPLE_IMBUEMENT] + list(IMBUEMENTS))),
             anchor="w", cursor="hand2")
         option["menu"].config(
             bg=PANEL, fg=TEXT, activebackground=BTN,
             activeforeground=YELLOW, font=(FONT, 8), bd=1)
-        for index, label in enumerate([CHOOSE_IMBUEMENT] + list(IMBUEMENTS)):
-            option["menu"].entryconfigure(
-                index, image=self.imbuing_icons[label], compound="left")
+        for index, label in enumerate([
+                CHOOSE_IMBUEMENT, MULTIPLE_IMBUEMENT] + list(IMBUEMENTS)):
+            if label in self.imbuing_icons:
+                option["menu"].entryconfigure(
+                    index, image=self.imbuing_icons[label], compound="left")
         option.pack(side="left", padx=(5, 0))
         timer["remove_btn"] = BevelButton(
             selection, "Remove",
@@ -2320,6 +2245,56 @@ class TimerApp:
         for timer in timers_to_start:
             self.start_imbuing_timer(timer)
 
+    def start_all_timers(self):
+        started = 0
+
+        if not self.running:
+            try:
+                potion_interval = read_duration_fields(
+                    self.interval_hours_var,
+                    self.interval_var,
+                    self.interval_seconds_var)
+            except ValueError:
+                potion_interval = 0
+            if potion_interval > 0:
+                self.start()
+                started += 1
+
+        if not self.amulet_running:
+            try:
+                amulet_remaining = self._read_amulet_remaining()
+            except ValueError:
+                amulet_remaining = 0
+            if amulet_remaining > 0:
+                self.start_amulet_timer()
+                started += 1
+
+        if not self.ring_running:
+            try:
+                ring_remaining = self._read_ring_remaining()
+            except ValueError:
+                ring_remaining = 0
+            if ring_remaining > 0:
+                self.start_ring_timer()
+                started += 1
+
+        for timer in self.imbuing_timers:
+            if timer["running"]:
+                continue
+            try:
+                remaining = self._read_imbuing_remaining(timer)
+            except ValueError:
+                continue
+            if remaining > 0:
+                self.start_imbuing_timer(timer)
+                started += 1
+
+        if started == 0:
+            messagebox.showinfo(
+                "Timers",
+                "There are no stopped timers with time set to start.",
+                parent=self.root)
+
     def _update_imbuing_remove_buttons(self):
         for timer in self.imbuing_timers:
             timer["remove_btn"].configure(text="Remove")
@@ -2343,6 +2318,20 @@ class TimerApp:
         if label == CHOOSE_IMBUEMENT:
             self.reset_imbuing_timer(timer)
             return
+        if label == MULTIPLE_IMBUEMENT:
+            timer["multiple"] = True
+            timer["running"] = False
+            timer["end_time"] = 0.0
+            timer["total_s"] = 0
+            set_duration_fields(
+                0, timer["hours_var"],
+                timer["remaining_var"], timer["seconds_var"])
+            timer["clock"].config(text="--:--:--")
+            timer["status"].config(text="Multiple imbuement mode")
+            timer["start_btn"].restyle("Start", GREEN_TXT)
+            self.set_bar(timer["bar"], timer["bar_fill"], 0, "#00bc00")
+            return
+        timer["multiple"] = False
         name, hours = IMBUEMENTS[label]
         total_seconds = hours * 3600
         set_duration_fields(
@@ -2359,6 +2348,7 @@ class TimerApp:
 
     def reset_imbuing_timer(self, timer):
         timer["running"] = False
+        timer["multiple"] = False
         timer["end_time"] = 0.0
         timer["total_s"] = 0
         timer["start_btn"].restyle("Start", GREEN_TXT)
@@ -2455,6 +2445,43 @@ class TimerApp:
             timer["status"].config(text="Ready — remaining time set")
         self.set_bar(timer["bar"], timer["bar_fill"], 1, hp_color(1))
 
+    def _check_imbuing_voice_warnings(self, timer, remaining):
+        for threshold in sorted(
+                VOICE_WARNING_FILES["imbuing"], reverse=True):
+            if (not timer["warning_fired"][threshold]
+                    and remaining <= threshold):
+                timer["warning_fired"][threshold] = True
+                filename = VOICE_WARNING_FILES["imbuing"][threshold]
+                base = getattr(
+                    sys, "_MEIPASS",
+                    os.path.dirname(os.path.abspath(__file__)))
+                path = os.path.join(base, "sounds", "voice", filename)
+                self._group_imbuing_alert(
+                    timer, f"warning-{threshold}", path)
+
+    def _group_imbuing_alert(self, timer, group, path):
+        multiple_running = sum(
+            1 for item in self.imbuing_timers
+            if item.get("multiple") and (
+                item is timer or item["running"]))
+        if not timer["multiple"] or multiple_running < 2:
+            play_voice_warning(
+                self.root, path, self.volume_var.get())
+            return
+
+        pending = self.imbuing_group_alerts.get(group)
+        if pending is not None:
+            self.root.after_cancel(pending)
+        self.imbuing_group_alerts[group] = self.root.after(
+            5000,
+            lambda key=group, alert_path=path:
+                self._play_grouped_imbuing_alert(key, alert_path))
+
+    def _play_grouped_imbuing_alert(self, group, path):
+        self.imbuing_group_alerts.pop(group, None)
+        play_voice_warning(
+            self.root, path, self.volume_var.get())
+
     def finish_imbuing_timer(self, timer):
         timer["running"] = False
         timer["start_btn"].restyle("Start", GREEN_TXT)
@@ -2464,10 +2491,14 @@ class TimerApp:
             timer["seconds_var"])
         timer["status"].config(text="Imbuement time expired")
         self.set_bar(timer["bar"], timer["bar_fill"], 0, "#00bc00")
-        if self.imbuing_sound_var.get() != VOICE_SOUND:
-            self.play_selected_sound(
-                self.imbuing_sound_var, times=1, voice_event="imbuing")
-        self._play_timer_finish_sound("imbuing")
+        base = getattr(
+            sys, "_MEIPASS",
+            os.path.dirname(os.path.abspath(__file__)))
+        self._group_imbuing_alert(
+            timer, "finish",
+            os.path.join(
+                base, "sounds", "voice",
+                VOICE_SOUND_FILES["imbuing"]))
 
     def tick_imbuing_timer(self, timer):
         if not timer["running"]:
@@ -2476,8 +2507,7 @@ class TimerApp:
         if remaining <= 0:
             self.finish_imbuing_timer(timer)
             return
-        self._check_voice_warnings(
-            "imbuing", remaining, timer["warning_fired"])
+        self._check_imbuing_voice_warnings(timer, remaining)
         seconds_left = math.ceil(remaining)
         timer["clock"].config(text=fmt(seconds_left))
         fraction = remaining / timer["total_s"]
